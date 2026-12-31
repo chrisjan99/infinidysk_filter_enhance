@@ -143,6 +143,16 @@ Next steps in the docs:
 3. [Connect your Arr apps](https://www.infinidysk.com/v2/install/connect-arr/)
 4. [Settings](https://www.infinidysk.com/v2/reference/settings/)
 
+## Sort imports into nested folders
+
+A category can be a path of several folders, such as `audio/2026`. Add it under **Settings → Download client → Categories**, and its imports go to `/content/audio/2026/<download>`. The same folders show in the explorer, the mount and WebDAV, and under `/completed-symlinks`.
+
+- Use letters A to Z, numbers, dashes and underscores in folder names, with one slash between them, up to 8 folders deep. Uppercase and lowercase letters make different folders.
+- Existing downloads stay where they are. To move one into a new category, import its NZB again.
+- An import fails with a clear reason when a download already has the name of its category folder. For example, a download named `2026` in `audio` blocks imports to `audio/2026`.
+- You cannot delete a category folder while the category is in the settings. After you remove it there, you can delete the folder once no files are left in it.
+- The cleanup of unlinked files also removes empty nested folders that are not in the settings.
+
 ## Choose which files imports leave out
 
 Imports leave out junk and executables by filename. You decide what is on that list under **Settings → Imports**:
@@ -184,6 +194,7 @@ A setting that comes from an environment variable is locked in the UI.
 - SABnzbd API for Sonarr, Radarr, Lidarr, Whisparr, Sportarr and Chaptarr
 - Symlink or STRM import: symlinks for Plex and other apps on the mount host, STRM files for Emby, Jellyfin and Kodi without the mount
 - NZBs with plain files, multipart files and stored RAR4, RAR5 and 7z members, including encrypted members when the NZB name or metadata carries the password
+- Categories with [nested folders](#sort-imports-into-nested-folders), such as `audio/2026`
 - An optional built-in blocklist for junk and executables, plus [your own filename patterns](#choose-which-files-imports-leave-out)
 - Providers picked from a built-in catalog with backbones, priority levels, a download speed limit and per-provider quotas, optionally all through one SOCKS5 proxy
 - Health checks with media analysis, replacement through the Arr, and optional [PAR2 repair](https://www.infinidysk.com/v2/how-it-works/health/#par2-repair)
