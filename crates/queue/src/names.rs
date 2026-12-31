@@ -220,6 +220,24 @@ pub fn sanitize(component: &str) -> Option<String> {
     (!clean.is_empty()).then_some(clean)
 }
 
+/// Folders a category may nest: `a/b/c` is three.
+pub const MAX_CATEGORY_DEPTH: usize = 8;
+
+/// The folder of `category` below `/content`: one folder per `/`-separated part, each safe
+/// like [`sanitize`]; `None` when nothing usable is left. A category with more than
+/// [`MAX_CATEGORY_DEPTH`] parts becomes one folder.
+pub fn category(category: &str) -> Option<String> {
+    let parts: Vec<String> = category
+        .split('/')
+        .filter_map(sanitize)
+        .take(MAX_CATEGORY_DEPTH + 1)
+        .collect();
+    if parts.len() > MAX_CATEGORY_DEPTH {
+        return sanitize(category);
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
 fn truncate(clean: &str) -> String {
     let ext = clean
         .rfind('.')
@@ -418,6 +436,22 @@ mod tests {
         let reserved_max = sanitize(&format!("CON.{}.txt", "a".repeat(222))).unwrap();
         assert_eq!(reserved_max.len(), MAX_NAME);
         assert_eq!(reserved_max, format!("_CON.{}.txt", "a".repeat(221)));
+    }
+
+    #[test]
+    fn categories_nest_and_stay_below_content() {
+        let is = |name, want: Option<&str>| assert_eq!(category(name).as_deref(), want, "{name}");
+        is("tv", Some("tv"));
+        is("backup_files/Disc/2023", Some("backup_files/Disc/2023"));
+        is("/audio//2026/", Some("audio/2026"));
+        is("../a/./../b", Some("a/b"));
+        is("a:b/c?", Some("a_b/c_"));
+        is("a\\b", Some("a_b"));
+        for empty in ["", " ", "/", "..", "./.."] {
+            is(empty, None);
+        }
+        is("1/2/3/4/5/6/7/8", Some("1/2/3/4/5/6/7/8"));
+        is("1/2/3/4/5/6/7/8/9", Some("1_2_3_4_5_6_7_8_9"));
     }
 
     #[test]

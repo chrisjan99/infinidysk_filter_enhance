@@ -22,14 +22,14 @@ pub struct UnlinkedRecord {
 }
 
 /// A published download that remove unread downloads may consider: a folder right
-/// below `/content/<category>` stamped with its job, whose history, while it lasts, says
+/// below its category folder, stamped with its job, whose history, while it lasts, says
 /// it completed into this folder. See [`Db::unread_roots`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnreadRoot {
     pub dir: ItemId,
     pub job: JobId,
     pub path: String,
-    /// The category folder's name as it is below `/content`.
+    /// The category folder's path below `/content`, such as `tv` or `audio/2026`.
     pub folder_category: String,
     /// The job's SAB category, while its history row lasts.
     pub history_category: Option<String>,
@@ -90,11 +90,13 @@ const NOTE_UNLINKED: &str = "INSERT INTO unlinked_files (item_id, first_seen_at,
 /// Empty folders below `/content/<category>` created before `$1` in no download history
 /// lists.
 const EMPTY_DIRS_OUTSIDE_HISTORY: &str = concat!(
-    "SELECT id FROM items d WHERE kind = 1 AND path LIKE '/content/%/%' AND created_at < $1 \
+    "SELECT id, path FROM items d WHERE kind = 1 AND path LIKE '/content/%/%' AND created_at < $1 \
      AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent_id = d.id) AND id NOT IN ",
     in_history!(),
-    " LIMIT 500"
 );
+
+/// Empty folders deleted in one transaction.
+const EMPTY_DIRS_BATCH: usize = 500;
 
 /// Published downloads below `/content` (`$1`) that finished at `$2` or earlier, oldest
 /// first, as [`UnreadRoot`]s; `$extra` narrows the folders further. A download qualifies
@@ -104,13 +106,13 @@ macro_rules! unread_roots {
     ($extra:literal) => {
         concat!(
             "WITH roots AS ( \
-                SELECT d.id, d.job_id, d.path, c.name AS folder_category, \
+                SELECT d.id, d.job_id, d.path, substr(c.path, 10) AS folder_category, \
                     h.category AS history_category, d.unread_consent, \
                     CASE WHEN h.created_at > d.created_at THEN h.created_at \
                         ELSE d.created_at END AS completed_ms \
                 FROM items d JOIN items c ON c.id = d.parent_id \
                 LEFT JOIN history h ON h.id = d.job_id \
-                WHERE c.parent_id = $1 AND c.kind = 1 AND d.kind = 1 AND d.job_id IS NOT NULL \
+                WHERE c.id <> $1 AND c.path LIKE '/content/%' AND c.kind = 1 AND d.kind = 1 AND d.job_id IS NOT NULL \
                 AND (h.id IS NULL OR (h.status = 1 AND h.download_dir = d.id)) \
                 AND NOT EXISTS (SELECT 1 FROM history h2 \
                     WHERE h2.download_dir = d.id AND h2.id <> d.job_id) \
@@ -312,23 +314,31 @@ impl Db {
 
     /// Deletes one batch of the empty folders below `/content/<category>` created before
     /// `before` that no download in history holds, and the folders that leaves empty up to
-    /// their job folder. Returns how many folders went; 0 once none is left.
-    pub async fn delete_empty_dirs(&self, before: i64) -> Result<u64, Error> {
+    /// their job folder. `keep` are the paths of category folders that stay. Returns how
+    /// many folders went; 0 once none is left.
+    pub async fn delete_empty_dirs(&self, before: i64, keep: &[String]) -> Result<u64, Error> {
+        let removable = |rows: Vec<(Uuid, String)>| -> Vec<Uuid> {
+            rows.into_iter()
+                .filter(|(_, path)| !keep.contains(path))
+                .map(|(id, _)| id)
+                .take(EMPTY_DIRS_BATCH)
+                .collect()
+        };
         let removed = on!(self, pool => {
-            let any: Vec<Uuid> = sqlx::query_scalar(EMPTY_DIRS_OUTSIDE_HISTORY)
+            let any: Vec<(Uuid, String)> = sqlx::query_as(EMPTY_DIRS_OUTSIDE_HISTORY)
                 .bind(before)
                 .fetch_all(pool)
                 .await?;
-            if any.is_empty() {
+            if removable(any).is_empty() {
                 return Ok(0);
             }
             let mut tx = pool.begin_with(self.begin_write()).await?;
-            let dirs: Vec<Uuid> = sqlx::query_scalar(EMPTY_DIRS_OUTSIDE_HISTORY)
+            let dirs: Vec<(Uuid, String)> = sqlx::query_as(EMPTY_DIRS_OUTSIDE_HISTORY)
                 .bind(before)
                 .fetch_all(&mut *tx)
                 .await?;
             let mut removed = 0;
-            for &dir in &dirs {
+            for dir in removable(dirs) {
                 removed += delete_subtree!(self, tx, dir);
             }
             tx.commit().await?;

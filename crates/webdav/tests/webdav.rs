@@ -687,6 +687,17 @@ async fn serves_the_tree_over_webdav() {
     let r = send(&app, "DELETE", "/nzbs/movies/x.nzb", &auth, Vec::new()).await;
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
 
+    // A category can be several folders deep.
+    let deep = "/nzbs/backup_files/Disc/2023/x.nzb";
+    let r = send(&app, "PUT", deep, &auth, nzb.to_vec()).await;
+    assert_eq!(r.status(), StatusCode::CREATED);
+    let r = send(&app, "GET", deep, &auth, Vec::new()).await;
+    assert_eq!(body(r).await, nzb);
+    let r = send(&app, "DELETE", "/nzbs/backup_files/Disc", &auth, Vec::new()).await;
+    assert_eq!(r.status(), StatusCode::NOT_FOUND, "a folder is no NZB");
+    let r = send(&app, "DELETE", deep, &auth, Vec::new()).await;
+    assert_eq!(r.status(), StatusCode::NO_CONTENT);
+
     let r = send(&app, "DELETE", path, &auth, Vec::new()).await;
     assert_eq!(r.status(), StatusCode::FORBIDDEN, "content is read-only");
     let r = send(&app, "PUT", path, &auth, Vec::new()).await;

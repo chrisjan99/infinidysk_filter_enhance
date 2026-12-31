@@ -1128,9 +1128,8 @@ impl Health {
             }
             dropped.push(format!("{}.strm", dropped[0]));
         }
-        let job_dir: String = item.path.split_inclusive('/').take(4).collect();
-        let job_dir = job_dir.trim_end_matches('/');
-        let stamped = self.db.job_at(job_dir).await?;
+        let job_dir = self.db.job_folder_path(item).await?;
+        let stamped = self.db.job_at(&job_dir).await?;
         // Files carried over from another install may know their download only from an Arr.
         let recorded_jobs = match stamped {
             Some(_) => Vec::new(),
@@ -1200,7 +1199,7 @@ impl Health {
         if let Some(unrepairable) = unrepairable {
             return Ok(unrepairable);
         }
-        if let Some(result) = self.category_fallback(item) {
+        if let Some(result) = self.category_fallback(&job_dir) {
             return Ok(result);
         }
         if self.arr.borrow().is_empty() {
@@ -1228,8 +1227,8 @@ impl Health {
 
     /// Protect a download before its webhook or when the library is not mounted.
     /// This fallback never records an import.
-    fn category_fallback(&self, item: &Item) -> Option<Lookup> {
-        let folder = item.path.strip_prefix("/content/")?.split_once('/')?.0;
+    fn category_fallback(&self, job_dir: &str) -> Option<Lookup> {
+        let folder = job_dir.strip_prefix("/content/")?.rsplit_once('/')?.0;
         let mut failure = None;
         for arr in self.arr.borrow().iter().filter(|a| a.profile.link_only()) {
             match (self.category_owner)(arr, folder) {

@@ -1103,14 +1103,14 @@ export function Settings() {
                   <Field
                     id="categories"
                     label={label(t("settings.sab.categories"), "sab.categories")}
-                    hint={t("settings.sab.categories_hint")}
+                    hint={t("settings.sab.categories_format_hint")}
                   >
                     <TagInput
                       key={discards}
                       id="categories"
                       disabled={locked("sab.categories")}
                       remove={(name) => t("settings.sab.categories_remove", { name })}
-                      invalid={t("settings.sab.categories_invalid")}
+                      invalid={t("settings.sab.categories_format_invalid")}
                       onUnfinished={setUnfinished}
                       value={draft.sab.categories}
                       onChange={(categories) => patch("sab", { categories })}

@@ -845,7 +845,8 @@ async fn propfind(
         Some(_) => return Ok(finite_depth_required()),
     };
     // Infinity lists one download folder, `/content/<category>/<job>`, and nothing wider.
-    if depth == Depth::Infinity && !(path.starts_with("/content/") && path.split('/').count() == 4)
+    // A category can be several folders deep; the job check below tells it from a download.
+    if depth == Depth::Infinity && !(path.starts_with("/content/") && path.split('/').count() >= 4)
     {
         return Ok(finite_depth_required());
     }
@@ -1196,11 +1197,15 @@ async fn get(
     response
 }
 
-/// `/nzbs/<category>/<file>` as `(category, file)`.
-fn nzb_target(path: &str) -> Option<(&str, &str)> {
-    let mut parts = path.split('/').filter(|p| !p.is_empty());
-    match (parts.next(), parts.next(), parts.next(), parts.next()) {
-        (Some("nzbs"), Some(category), Some(file), None) => Some((category, file)),
+/// `/nzbs/<category>/<file>` as `(category, file)`; a category can be several folders deep.
+fn nzb_target(path: &str) -> Option<(String, &str)> {
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    match parts.as_slice() {
+        ["nzbs", category @ .., file]
+            if !category.is_empty() && !category.iter().any(|p| matches!(*p, "." | "..")) =>
+        {
+            Some((category.join("/"), file))
+        }
         _ => None,
     }
 }
@@ -1214,7 +1219,7 @@ async fn put(queue: &Queue, path: &str, body: Body) -> Result<Response, infinidy
     };
     let job = Submission {
         file_name,
-        category,
+        category: &category,
         priority: 0,
         post_processing: 3,
     };

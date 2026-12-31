@@ -273,13 +273,14 @@ pub(super) async fn get_action_needed(
         .db()
         .action_needed(i64::from(limit), i64::from(offset))
         .await?;
+    let categories = files::categories(&admin).await;
     Ok(Json(ActionNeededPage {
         files: list
             .files
             .into_iter()
             .map(|f| ActionNeededFile {
                 item_id: f.item.id.0,
-                category: files::category(&f.item.path),
+                category: files::category(&f.item.path, &categories),
                 size_bytes: f.item.size.unwrap_or(0),
                 added: f.item.created_at,
                 reason: f.reason,
@@ -499,11 +500,12 @@ pub(super) async fn get_health_schedule(
     State(admin): State<Arc<Admin>>,
 ) -> Result<Json<Vec<ScheduledCheck>>, Fail> {
     let due = admin.health.schedule(10).await?;
+    let categories = files::categories(&admin).await;
     Ok(Json(
         due.into_iter()
             .map(|(item, status)| ScheduledCheck {
                 item_id: item.id.0,
-                category: files::category(&item.path),
+                category: files::category(&item.path, &categories),
                 name: item.name,
                 state: status.state.into(),
                 due: status

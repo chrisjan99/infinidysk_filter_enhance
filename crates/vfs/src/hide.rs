@@ -147,8 +147,8 @@ impl Deleted {
         (shown, next)
     }
 
-    /// The known jobs with hidden entries to check, with their download directory's
-    /// path: all of them, or only those hidden since the last check.
+    /// The known jobs with hidden entries to check, each with the path of one of them:
+    /// all jobs, or only those hidden since the last check.
     fn jobs(&self, all: bool) -> HashMap<JobId, String> {
         let mut state = self.state();
         let unchecked = std::mem::take(&mut state.unchecked);
@@ -157,7 +157,7 @@ impl Deleted {
             .iter()
             .filter_map(|(path, hide)| {
                 let job = hide.job?;
-                (all || unchecked.contains(&job)).then(|| (job, job_dir(path).to_owned()))
+                (all || unchecked.contains(&job)).then(|| (job, path.clone()))
             })
             .collect()
     }
@@ -174,13 +174,6 @@ impl Deleted {
         });
         shown
     }
-}
-
-/// `/content/<category>/<job>` of a content path at or below a job folder.
-pub(crate) fn job_dir(path: &str) -> &str {
-    path.match_indices('/')
-        .nth(3)
-        .map_or(path, |(at, _)| &path[..at])
 }
 
 /// Announces that `paths` show again, so a listing read while they were hidden is not
@@ -223,8 +216,8 @@ async fn run(deleted: Weak<Deleted>, db: Db, changes: Receiver<Change>, wake: Ar
             return;
         };
         let mut gone = HashSet::new();
-        for (job, dir) in jobs {
-            match held(&db, job, &dir).await {
+        for (job, path) in jobs {
+            match held(&db, job, &path).await {
                 Ok(true) => {}
                 Ok(false) => {
                     gone.insert(job);
@@ -283,9 +276,13 @@ async fn recv(changes: &mut Option<Receiver<Change>>) -> Result<Change, RecvErro
     }
 }
 
-/// Whether `job`'s history row is still there and its folder at `dir` is still its own.
-async fn held(db: &Db, job: JobId, dir: &str) -> Result<bool, infinidysk_db::Error> {
-    Ok(db.history_entry(job).await?.is_some() && db.job_dir(job).await?.as_deref() == Some(dir))
+/// Whether `job`'s history row is still there and the hidden `path` is still in its folder.
+async fn held(db: &Db, job: JobId, path: &str) -> Result<bool, infinidysk_db::Error> {
+    Ok(db.history_entry(job).await?.is_some()
+        && db
+            .job_dir(job)
+            .await?
+            .is_some_and(|dir| crate::is_at_or_below(path, &dir)))
 }
 
 #[cfg(test)]
@@ -328,13 +325,10 @@ mod tests {
         assert_eq!(deleted.expire(at(600)), (Vec::new(), Some(start + HELD)));
         assert!(deleted.hides(a, at(3600)));
         assert!(deleted.hides(sub, at(3600)));
-        assert_eq!(
-            deleted.jobs(false),
-            HashMap::from([
-                (job, "/content/tv/job".to_owned()),
-                (other, "/content/tv/other".to_owned()),
-            ])
-        );
+        let jobs = deleted.jobs(false);
+        assert_eq!(jobs.len(), 2);
+        assert!([a, sub].contains(&jobs[&job].as_str()));
+        assert_eq!(jobs[&other], b);
         assert_eq!(deleted.jobs(false), HashMap::new(), "checked once");
         assert_eq!(deleted.jobs(true).len(), 2);
 
@@ -408,7 +402,11 @@ mod tests {
         let path = "/content/tv/job/a.mkv";
 
         // The order of `Vfs::delete_link`, with the row deleted in between.
-        let job = db.job_at(job_dir(path)).await.unwrap().map(|(id, _)| id);
+        let job = db
+            .job_at("/content/tv/job")
+            .await
+            .unwrap()
+            .map(|(id, _)| id);
         assert_eq!(job, Some(entry.id));
         db.delete_history(&[entry.id]).await.unwrap();
         let mut listings = db.subscribe_listings();
@@ -426,11 +424,5 @@ mod tests {
         }
         assert_eq!(changes, [path, path], "hidden, then shown again");
         assert!(!deleted.hides(path, Instant::now()));
-    }
-
-    #[test]
-    fn job_dirs_are_three_levels_deep() {
-        assert_eq!(job_dir("/content/tv/job"), "/content/tv/job");
-        assert_eq!(job_dir("/content/tv/job/sub/a.mkv"), "/content/tv/job");
     }
 }

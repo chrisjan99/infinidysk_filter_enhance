@@ -4302,6 +4302,64 @@ async fn a_blocklisted_nzb_is_not_followed() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_category_nests_folders_and_never_takes_over_a_download() {
+    let clip = post("c", "Clip.mkv", &mkv(4000, 1), 1000);
+    let xml = nzb(&[("Clip.mkv", &clip, 4000, 1000)]);
+    let (_server, queue) = setup(clip).await;
+    let db = queue.db().clone();
+    let submit = async |category: &str, file_name: &str| {
+        let job = Submission {
+            file_name,
+            category,
+            priority: 0,
+            post_processing: 0,
+        };
+        let id = queue.enqueue(&job, &xml).await.unwrap();
+        assert!(queue.process_next().await);
+        db.history_entry(id).await.unwrap().unwrap()
+    };
+    let at = async |path: &str| db.item_by_path(path).await.unwrap();
+
+    queue
+        .add_categories(&["backup_files/Disc/2023", "audio"])
+        .await
+        .unwrap();
+    let year = at("/content/backup_files/Disc/2023").await.unwrap();
+    assert!(db.is_category(&year).await.unwrap());
+
+    let done = submit("backup_files/Disc/2023", "job.nzb").await;
+    assert_eq!(done.status, JobStatus::Completed, "{:?}", done.fail_message);
+    let dir = "/content/backup_files/Disc/2023/job";
+    let file = at(&format!("{dir}/job.mkv")).await.unwrap();
+    assert_eq!(db.job_folder(file.id).await.unwrap().unwrap().path, dir);
+    assert_eq!(db.job_at(dir).await.unwrap().unwrap().0, done.id);
+    let download = at(dir).await.unwrap();
+    assert!(!db.is_category(&download).await.unwrap());
+    for path in ["/content/backup_files", "/content/backup_files/Disc"] {
+        assert!(db.is_category(&at(path).await.unwrap()).await.unwrap());
+    }
+
+    // Removing the last download leaves its category, however deep.
+    db.delete_item(file.id).await.unwrap();
+    assert!(at(dir).await.is_none());
+    assert!(at("/content/backup_files/Disc/2023").await.is_some());
+
+    // A download named like a later category keeps its folder.
+    let done = submit("audio", "2026.nzb").await;
+    assert_eq!(done.status, JobStatus::Completed);
+    queue.add_categories(&["audio/2026"]).await.unwrap();
+    let failed = submit("audio/2026", "other.nzb").await;
+    assert_eq!(
+        failed.fail_message.as_deref(),
+        Some("A download already uses the folder of this category.")
+    );
+    // And one named like an existing category gets a folder of its own.
+    let done = submit("backup_files/Disc", "2023.nzb").await;
+    assert_eq!(done.status, JobStatus::Completed);
+    assert!(at("/content/backup_files/Disc/2023 (2)").await.is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn without_the_built_in_list_only_the_users_patterns_drop_files() {
     let video = mkv(10_000, 1);
     let clip = post("m", "Clip.mkv", &video, 1000);

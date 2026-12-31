@@ -22,7 +22,76 @@ const HOLDS_FILES: &str = "WITH RECURSIVE sub (id) AS ( \
         UNION ALL SELECT i.id FROM items i JOIN sub ON i.parent_id = sub.id) \
     SELECT 1 FROM items WHERE id IN (SELECT id FROM sub) AND kind <> 1 LIMIT 1";
 
+/// Folder `items` holds a download: it carries the NZB or the job, or history names it.
+macro_rules! holds_download {
+    () => {
+        "(nzb_blob IS NOT NULL OR job_id IS NOT NULL \
+          OR EXISTS (SELECT 1 FROM history h WHERE h.download_dir = items.id))"
+    };
+}
+
 impl Db {
+    /// The download folder item `id` is, or is below: `/content/<category>/<job>`, where a
+    /// category can be several folders deep. `None` for categories, and for files carried
+    /// over from another install without a record of their download.
+    pub async fn job_folder(&self, id: ItemId) -> Result<Option<Item>, Error> {
+        let sql = concat!(
+            select_items!(
+                "WHERE id IN (WITH RECURSIVE up (id, parent_id) AS ( \
+                    SELECT id, parent_id FROM items WHERE id = $1 \
+                    UNION ALL SELECT p.id, p.parent_id FROM items p JOIN up ON p.id = up.parent_id) \
+                SELECT id FROM up) \
+             AND kind = 1 AND "
+            ),
+            holds_download!(),
+            " ORDER BY length(path) LIMIT 1"
+        );
+        let row: Option<ItemRow> =
+            on!(self, pool => sqlx::query_as(sql).bind(id.0).fetch_optional(pool).await?);
+        row.map(Item::try_from).transpose()
+    }
+
+    /// The path of [`Db::job_folder`]; without one, the second folder below `/content`,
+    /// where other installs kept their downloads.
+    pub async fn job_folder_path(&self, item: &Item) -> Result<String, Error> {
+        if let Some(folder) = self.job_folder(item.id).await? {
+            return Ok(folder.path);
+        }
+        let path: String = item.path.split_inclusive('/').take(4).collect();
+        Ok(path.trim_end_matches('/').to_owned())
+    }
+
+    /// Whether `item` is a category folder: right below `/content`, or a folder below one
+    /// that is in no download and holds no file itself.
+    pub async fn is_category(&self, item: &Item) -> Result<bool, Error> {
+        if item.kind != ItemKind::Directory || item.id == ItemId::CONTENT || item.parent.is_none() {
+            return Ok(false);
+        }
+        if item.parent == Some(ItemId::CONTENT) {
+            return Ok(true);
+        }
+        if self.job_folder(item.id).await?.is_some() {
+            return Ok(false);
+        }
+        let sql = "SELECT EXISTS (SELECT 1 FROM items WHERE parent_id = $1 AND kind <> 1)";
+        let files: bool =
+            on!(self, pool => sqlx::query_scalar(sql).bind(item.id.0).fetch_one(pool).await?);
+        Ok(!files)
+    }
+
+    /// The category folders right below category folder `parent`, by name.
+    pub async fn subcategories(&self, parent: ItemId) -> Result<Vec<Item>, Error> {
+        let sql = concat!(
+            select_items!("WHERE parent_id = $1 AND kind = 1 AND NOT "),
+            holds_download!(),
+            " AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent_id = items.id AND c.kind <> 1) \
+             ORDER BY name"
+        );
+        let rows: Vec<ItemRow> =
+            on!(self, pool => sqlx::query_as(sql).bind(parent.0).fetch_all(pool).await?);
+        rows.into_iter().map(Item::try_from).collect()
+    }
+
     pub async fn item(&self, id: ItemId) -> Result<Option<Item>, Error> {
         let sql = select_items!("WHERE id = $1");
         let row: Option<ItemRow> =

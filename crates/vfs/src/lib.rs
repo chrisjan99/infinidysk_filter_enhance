@@ -1,6 +1,6 @@
 //! The tree served by `WebDAV` and FUSE alike:
 //!
-//! - `/content/<category>/<job>/…`: imported files.
+//! - `/content/<category>/<job>/…`: imported files. A category can be several folders deep.
 //! - `/.ids/a/b/c/d/e/<id>`: every file by id, sharded by the id's first five hex digits.
 //! - `/completed-symlinks/<category>/<job>/…`: completed downloads, each file a link to
 //!   its `/.ids` path under the mount directory.
@@ -100,6 +100,7 @@ pub enum Node {
     /// A file under `/.ids`, named by its id.
     IdFile(Item),
     Nzbs,
+    /// A category of queued NZBs, or a folder above one: its path below `/nzbs`.
     NzbCategory(String),
     Nzb(QueueEntry),
     /// `/completed-symlinks` (`None`) or a directory under it mirroring `/content`.
@@ -148,7 +149,9 @@ impl Node {
             Self::Shard(prefix) => prefix[prefix.len() - 1..].to_owned(),
             Self::IdFile(item) => item.id.to_string(),
             Self::Nzbs => "nzbs".to_owned(),
-            Self::NzbCategory(category) => category.clone(),
+            Self::NzbCategory(category) => {
+                category.rsplit('/').next().unwrap_or_default().to_owned()
+            }
             Self::Nzb(entry) => entry.file_name.clone(),
             Self::Links(None) => "completed-symlinks".to_owned(),
         }
@@ -535,7 +538,9 @@ impl Vfs {
             ));
         };
         // `/content/<category>/<job>/…`: `/content` and its categories stay.
-        if item.path.split('/').filter(|p| !p.is_empty()).count() < 3 {
+        if item.path.split('/').filter(|p| !p.is_empty()).count() < 3
+            || self.db.is_category(item).await?
+        {
             return Ok(Removal::Refused("categories cannot be deleted"));
         }
         if self
@@ -815,20 +820,24 @@ impl Vfs {
     }
 
     async fn lookup_nzb(&self, rest: &[&str]) -> Result<Option<Node>, Error> {
-        let (category, file) = match rest {
-            [] => return Ok(Some(Node::Nzbs)),
-            [category] => (*category, None),
-            [category, file] => (*category, Some(*file)),
-            _ => return Ok(None),
-        };
+        if rest.is_empty() {
+            return Ok(Some(Node::Nzbs));
+        }
+        let path = rest.join("/");
         let queue = self.db.queue().await?;
-        let mut entries = queue.into_iter().filter(|e| e.category == category);
-        Ok(match file {
-            None => entries
-                .next()
-                .map(|_| Node::NzbCategory(category.to_owned())),
-            Some(file) => entries.find(|e| e.file_name == file).map(Node::Nzb),
-        })
+        if queue
+            .iter()
+            .any(|e| nzb_category(&e.category).is_some_and(|c| is_at_or_below(&c, &path)))
+        {
+            return Ok(Some(Node::NzbCategory(path)));
+        }
+        let Some((category, file)) = path.rsplit_once('/') else {
+            return Ok(None);
+        };
+        Ok(queue
+            .into_iter()
+            .find(|e| e.file_name == file && nzb_category(&e.category).as_deref() == Some(category))
+            .map(Node::Nzb))
     }
 
     async fn lookup_link(&self, rest: &[&str]) -> Result<Option<Node>, Error> {
@@ -847,14 +856,15 @@ impl Vfs {
         else {
             return Ok(None);
         };
-        let job = match rest.len() {
-            1 => None,
-            2 => Some(item.id),
-            _ => self
-                .db
-                .item_by_path(&content_path(&rest[..2]))
-                .await?
-                .map(|i| i.id),
+        let job = if item.parent == Some(ItemId::CONTENT) {
+            None
+        } else if let Some(folder) = self.db.job_folder(item.id).await? {
+            Some(folder.id)
+        } else if self.db.is_category(&item).await? {
+            None
+        } else {
+            // No record of its download, so not a completed one.
+            return Ok(None);
         };
         if let Some(job) = job
             && !self.db.is_completed_dir(job).await?
@@ -879,8 +889,17 @@ impl Vfs {
             return false;
         }
         // Without the job the entry still hides, while it is asked for.
-        let job = match self.db.job_at(hide::job_dir(&item.path)).await {
-            Ok(job) => job.map(|(id, _)| id),
+        let job = async {
+            if self.db.is_category(item).await? {
+                return Ok(None);
+            }
+            let folder = self.db.job_folder_path(item).await?;
+            Ok::<_, infinidysk_db::Error>(Some(self.db.job_at(&folder).await?.map(|(id, _)| id)))
+        };
+        let job = match job.await {
+            Ok(Some(job)) => job,
+            // Categories stay.
+            Ok(None) => return false,
             Err(e) => {
                 tracing::warn!(
                     reason = %e,
@@ -943,29 +962,22 @@ impl Vfs {
                     .map(Node::IdFile)
                     .collect()
             }
-            Node::Nzbs => {
-                let mut categories: Vec<String> = self
-                    .db
-                    .queue()
-                    .await?
-                    .into_iter()
-                    .map(|e| e.category)
-                    .filter(|c| !c.is_empty() && !c.contains('/'))
-                    .collect();
-                categories.sort_unstable();
-                categories.dedup();
-                categories.into_iter().map(Node::NzbCategory).collect()
-            }
+            Node::Nzbs => nzb_folders(&self.db.queue().await?, ""),
             Node::NzbCategory(category) => {
-                let mut entries: Vec<QueueEntry> = self
-                    .db
-                    .queue()
-                    .await?
+                let queue = self.db.queue().await?;
+                let folders = nzb_folders(&queue, category);
+                let mut entries: Vec<QueueEntry> = queue
                     .into_iter()
-                    .filter(|e| &e.category == category && !e.file_name.contains('/'))
+                    .filter(|e| {
+                        nzb_category(&e.category).as_ref() == Some(category)
+                            && !e.file_name.contains('/')
+                    })
                     .collect();
                 entries.sort_by(|a, b| a.file_name.cmp(&b.file_name));
-                entries.into_iter().map(Node::Nzb).collect()
+                folders
+                    .into_iter()
+                    .chain(entries.into_iter().map(Node::Nzb))
+                    .collect()
             }
             Node::Links(None) => self
                 .db
@@ -975,14 +987,15 @@ impl Vfs {
                 .filter(|i| i.kind == ItemKind::Directory)
                 .map(|i| Node::Links(Some(i)))
                 .collect(),
-            Node::Links(Some(dir)) if dir.parent == Some(ItemId::CONTENT) => self
-                .db
-                .completed_dirs(dir.id)
-                .await?
-                .into_iter()
-                .filter(|i| !self.deleted.hides(&i.path, Instant::now()))
-                .map(|i| Node::Links(Some(i)))
-                .collect(),
+            Node::Links(Some(dir)) if self.db.is_category(dir).await? => {
+                let mut dirs = self.db.completed_dirs(dir.id).await?;
+                dirs.extend(self.db.subcategories(dir.id).await?);
+                dirs.sort_by(|a, b| a.name.cmp(&b.name));
+                dirs.into_iter()
+                    .filter(|i| !self.deleted.hides(&i.path, Instant::now()))
+                    .map(|i| Node::Links(Some(i)))
+                    .collect()
+            }
             Node::Links(Some(dir)) => self
                 .db
                 .children(dir.id)
@@ -1235,6 +1248,31 @@ fn content_path(rest: &[&str]) -> String {
         path.push_str(part);
     }
     path
+}
+
+/// The folder a queued job's category has below `/nzbs`; `None` when it has none.
+fn nzb_category(category: &str) -> Option<String> {
+    let parts: Vec<&str> = category.split('/').filter(|p| !p.is_empty()).collect();
+    let named = !parts.is_empty() && !parts.iter().any(|p| matches!(*p, "." | ".."));
+    named.then(|| parts.join("/"))
+}
+
+/// The folders right below `/nzbs/<parent>` that lead to queued NZBs, by name.
+fn nzb_folders(queue: &[QueueEntry], parent: &str) -> Vec<Node> {
+    let mut folders: Vec<String> = queue
+        .iter()
+        .filter_map(|e| {
+            let category = nzb_category(&e.category)?;
+            if parent.is_empty() {
+                return category.split('/').next().map(str::to_owned);
+            }
+            let below = category.strip_prefix(parent)?.strip_prefix('/')?;
+            Some(format!("{parent}/{}", below.split('/').next()?))
+        })
+        .collect();
+    folders.sort_unstable();
+    folders.dedup();
+    folders.into_iter().map(Node::NzbCategory).collect()
 }
 
 /// Ids starting with the hex `prefix`, as `start..end` (`None` = unbounded).

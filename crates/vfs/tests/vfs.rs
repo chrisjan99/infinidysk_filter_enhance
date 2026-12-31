@@ -176,7 +176,10 @@ async fn serves_content_links_ids_and_queued_nzbs() {
     let tv = Item::child(&content, "tv", ItemKind::Directory).unwrap();
     let job = Item::child(&tv, "job", ItemKind::Directory).unwrap();
     let sub = Item::child(&job, "sub", ItemKind::Directory).unwrap();
-    let pending = Item::child(&tv, "pending", ItemKind::Directory).unwrap();
+    // A download without a completed history row; an empty folder would be a category.
+    let mut pending = Item::child(&tv, "pending", ItemKind::Directory).unwrap();
+    let pending_nzb = BlobId::new();
+    pending.nzb_blob = Some(pending_nzb);
     let mut blobs = Vec::new();
     let a = file(&job, "a.mkv", &plain_meta, &mut blobs);
     let b = file(&sub, "b.mkv", &member_meta, &mut blobs);
@@ -193,7 +196,9 @@ async fn serves_content_links_ids_and_queued_nzbs() {
         &mut blobs,
     );
     let blob_refs: Vec<(BlobId, &[u8])> = blobs.iter().map(|(id, b)| (*id, b.as_slice())).collect();
-    db.insert(&[tv.clone(), pending], &[]).await.unwrap();
+    db.insert(&[tv.clone(), pending], &[(pending_nzb, b"nzb")])
+        .await
+        .unwrap();
     let history = HistoryEntry {
         id: JobId::new(),
         created_at: 1,
@@ -675,6 +680,67 @@ async fn deleted_completed_links_hide_without_changing_what_is_stored() {
             .unwrap(),
         None
     );
+}
+
+#[tokio::test]
+async fn categories_nest_in_every_tree() {
+    let path = std::env::temp_dir().join(format!("infinidysk-vfs-{}.sqlite", ItemId::new()));
+    let db = Db::connect(&format!("sqlite:{}", path.display()))
+        .await
+        .unwrap();
+    let content = db.item(ItemId::CONTENT).await.unwrap().unwrap();
+    let site = Item::child(&content, "Archive", ItemKind::Directory).unwrap();
+    let group = Item::child(&site, "Set_1", ItemKind::Directory).unwrap();
+    let movies = Item::child(&group, "Movies", ItemKind::Directory).unwrap();
+    let unused = Item::child(&group, "Music", ItemKind::Directory).unwrap();
+    let job = Item::child(&movies, "job", ItemKind::Directory).unwrap();
+    let sub = Item::child(&job, "sub", ItemKind::Directory).unwrap();
+    let mut blobs = Vec::new();
+    let meta = FileMeta::Nzb(NzbFile {
+        segments: segments(&post("n", "a.mkv", &[1; 10], ARTICLE), 10),
+        proof: None,
+    });
+    let video = file(&sub, "a.mkv", &meta, &mut blobs);
+    db.insert(
+        &[site.clone(), group.clone(), movies.clone(), unused.clone()],
+        &[],
+    )
+    .await
+    .unwrap();
+    let blobs: Vec<(BlobId, &[u8])> = blobs.iter().map(|(id, b)| (*id, b.as_slice())).collect();
+    let entry = completed(&job);
+    db.add_history(&entry, &[job.clone(), sub, video], &blobs)
+        .await
+        .unwrap();
+    let vfs = Vfs::new(
+        db.clone(),
+        Arc::new(Client::new([])),
+        Budget::new(1),
+        0,
+        "/mnt",
+    );
+
+    for root in ["/content", "/completed-symlinks"] {
+        assert_eq!(names(&vfs, &format!("{root}/Archive")).await, ["Set_1"]);
+        let group = format!("{root}/Archive/Set_1");
+        assert_eq!(names(&vfs, &group).await, ["Movies", "Music"]);
+        assert_eq!(names(&vfs, &format!("{group}/Movies")).await, ["job"]);
+        let sub = format!("{group}/Movies/job/sub");
+        assert_eq!(names(&vfs, &sub).await, ["a.mkv"]);
+    }
+
+    // Categories stay in both trees; the download goes from the links.
+    for category in [&site, &group, &movies, &unused] {
+        assert!(db.is_category(category).await.unwrap(), "{}", category.path);
+        let link = Node::Links(Some(category.clone()));
+        assert!(!vfs.delete_link(&link).await, "{}", category.path);
+    }
+    assert!(vfs.delete_link(&Node::Links(Some(job))).await);
+    assert_eq!(
+        names(&vfs, "/completed-symlinks/Archive/Set_1/Movies").await,
+        [""; 0]
+    );
+    assert_eq!(names(&vfs, "/content/Archive/Set_1/Movies").await, ["job"]);
 }
 
 /// The next deleted completed link or folder that hid or shows again.

@@ -404,11 +404,11 @@ pub(super) async fn unlinked(db: &Db) {
         "a removed file's record goes with it"
     );
     assert_eq!(
-        db.delete_empty_dirs(before).await.expect("sweep"),
+        db.delete_empty_dirs(before, &[]).await.expect("sweep"),
         3,
         "sub, mid and the job folder"
     );
-    assert_eq!(db.delete_empty_dirs(before).await.expect("sweep"), 0);
+    assert_eq!(db.delete_empty_dirs(before, &[]).await.expect("sweep"), 0);
     assert_eq!(db.item(loose.id).await.expect("query"), None);
     assert!(db.item(kept.id).await.expect("query").is_some());
     assert!(db.item(cat.id).await.expect("query").is_some());
@@ -424,12 +424,32 @@ pub(super) async fn unlinked(db: &Db) {
         .collect();
     db.insert(&folders, &[]).await.expect("insert");
     assert_eq!(
-        db.delete_empty_dirs(before).await.expect("first batch"),
+        db.delete_empty_dirs(before, &[])
+            .await
+            .expect("first batch"),
         500
     );
     assert_eq!(db.children(cat.id).await.expect("remaining").len(), 2);
-    assert_eq!(db.delete_empty_dirs(before).await.expect("second batch"), 1);
-    assert_eq!(db.delete_empty_dirs(before).await.expect("finished"), 0);
+    assert_eq!(
+        db.delete_empty_dirs(before, &[])
+            .await
+            .expect("second batch"),
+        1
+    );
+    assert_eq!(
+        db.delete_empty_dirs(before, &[]).await.expect("finished"),
+        0
+    );
+
+    let mut offered = Item::child(&cat, "2026", ItemKind::Directory).expect("valid");
+    offered.created_at = 1;
+    db.insert(std::slice::from_ref(&offered), &[])
+        .await
+        .expect("insert");
+    let keep = [offered.path.clone()];
+    assert_eq!(db.delete_empty_dirs(before, &keep).await.expect("kept"), 0);
+    assert!(db.item(offered.id).await.expect("query").is_some());
+    assert_eq!(db.delete_empty_dirs(before, &[]).await.expect("sweep"), 1);
 }
 
 /// An owner insert still in progress when cleanup checks the item keeps the item.
@@ -699,7 +719,9 @@ async fn cleanup_survives_a_concurrent_sqlite_writer() {
         .await
     );
     let d = db.clone();
-    assert!(under_contention(&url, async move { d.delete_empty_dirs(before).await }).await >= 1);
+    assert!(
+        under_contention(&url, async move { d.delete_empty_dirs(before, &[]).await }).await >= 1
+    );
 
     db.close().await;
     remove_set(&path);

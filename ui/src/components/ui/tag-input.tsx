@@ -3,7 +3,12 @@ import { X } from "lucide-react"
 import { useField } from "@/lib/field"
 import { cn } from "@/lib/utils"
 
-const valid = (tag: string) => /^[A-Za-z0-9-]*$/.test(tag)
+// Up to 8 folders, as the server nests them.
+const PATTERN = "[A-Za-z0-9_\\-]+(/[A-Za-z0-9_\\-]+){0,7}"
+const VALID = new RegExp(`^(${PATTERN})?$`)
+const valid = (tag: string) => VALID.test(tag)
+/** Text that a next folder name completes: "audio/". */
+const partial = (tag: string) => tag.endsWith("/") && tag.split("/").length <= 8 && valid(tag.slice(0, -1)) && tag !== "/"
 
 /**
  * Chips with a trailing input; Enter, comma or space adds, Backspace on empty removes the last. Text with other
@@ -23,7 +28,7 @@ function TagInput({
   disabled: boolean
   /** The label of the button that removes a tag: "Remove category tv". */
   remove: (tag: string) => string
-  /** The error while the text has other characters than letters, numbers and dashes. */
+  /** The error while the text is not a category: letters, numbers, dashes and underscores, with `/` between folders. */
   invalid: string
   /** Whether the input holds text that is not a tag yet. Must be stable, such as a state setter. */
   onUnfinished: (unfinished: boolean) => void
@@ -31,14 +36,19 @@ function TagInput({
 }) {
   const [text, setText] = React.useState("")
   const field = useField()
-  const bad = !valid(text)
+  // Whether the user left a text that ends in a slash.
+  const [left, setLeft] = React.useState(false)
+  const bad = !valid(text) && (left || !partial(text))
   const unfinished = text !== ""
   React.useEffect(() => {
     onUnfinished(unfinished)
     return () => onUnfinished(false)
   }, [unfinished, onUnfinished])
   const add = () => {
-    if (bad) return
+    if (!valid(text)) {
+      setLeft(true)
+      return
+    }
     if (text && !value.includes(text)) onChange([...value, text])
     setText("")
   }
@@ -77,13 +87,14 @@ function TagInput({
           disabled={disabled}
           value={text}
           // Stops a save while the text is not a tag, instead of saving without it.
-          pattern="[A-Za-z0-9\-]*"
+          pattern={PATTERN}
           aria-invalid={bad || field["aria-invalid"]}
           aria-describedby={[bad && `${id}-invalid`, field["aria-describedby"]].filter(Boolean).join(" ") || undefined}
           onChange={(e) => {
             // Android keyboards report commas and spaces as "Unidentified" keys, so split here too.
             const parts = e.target.value.split(/[\s,]+/)
             const rest = parts.pop() ?? ""
+            setLeft(false)
             const added = parts.filter((p) => p && valid(p) && !value.includes(p))
             if (added.length) onChange([...value, ...new Set(added)])
             setText([...parts.filter((p) => !valid(p)), rest].filter(Boolean).join(" "))

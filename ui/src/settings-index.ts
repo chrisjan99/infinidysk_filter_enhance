@@ -654,7 +654,7 @@ export const rows: Record<RowKey, Row | Slug | RowKey | null> = {
     id: "categories",
     label: "settings.sab.categories",
     panel: "settings.sab.categories_scope",
-    match: ["settings.sab.categories_hint"],
+    match: ["settings.sab.categories_format_hint"],
   },
   "sab.manual_category": {
     category: "download-client",

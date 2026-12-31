@@ -226,11 +226,23 @@ impl Maintenance {
             live.done(n);
         }
         live.step("Removing empty folders", None);
+        // Offered categories stay while empty, like the folder of a category right below
+        // `/content` does.
+        let categories: Vec<String> = settings
+            .sab
+            .categories()
+            .filter_map(infinidysk_queue::names::category)
+            .map(|category| format!("/content/{category}"))
+            .collect();
         loop {
             if cancel.is_cancelled() {
                 return Err(Stop::Cancelled);
             }
-            let removed = self.parts.db.delete_empty_dirs(report.at_ms).await?;
+            let removed = self
+                .parts
+                .db
+                .delete_empty_dirs(report.at_ms, &categories)
+                .await?;
             if removed == 0 {
                 break;
             }

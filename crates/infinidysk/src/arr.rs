@@ -850,7 +850,7 @@ pub(crate) fn protected_folders<'a>(
     let mut protect = |category: &str| {
         folders.insert(category.to_lowercase());
         let folder =
-            infinidysk_queue::names::sanitize(category).unwrap_or_else(|| "default".to_owned());
+            infinidysk_queue::names::category(category).unwrap_or_else(|| "default".to_owned());
         folders.insert(folder.to_lowercase());
         if category.trim().is_empty() {
             folders.insert("uncategorized".to_owned());

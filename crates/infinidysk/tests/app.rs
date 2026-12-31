@@ -11,7 +11,7 @@ use std::time::Duration;
 use axum::Json;
 use axum::extract::{Request, State};
 use infinidysk::app::{Boot, Exit, serve};
-use infinidysk_core::{ItemId, ItemKind, JobId};
+use infinidysk_core::{BlobId, ItemId, ItemKind, JobId};
 use infinidysk_db::{HistoryEntry, Item, JobStatus};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -2173,11 +2173,31 @@ async fn serves_every_api_on_one_port_and_applies_settings_live() {
     let file = Item::child(&full, "e.mkv", ItemKind::NzbFile).unwrap();
     let release = Item::child(&full, "release", ItemKind::Directory).unwrap();
     let inner = Item::child(&release, "e.mkv", ItemKind::NzbFile).unwrap();
+    // Categories below a category: one that holds a download, and an empty one.
+    let platform = Item::child(&full, "Disc", ItemKind::Directory).unwrap();
+    let year = Item::child(&platform, "2023", ItemKind::Directory).unwrap();
+    let mut nested = Item::child(&year, "job", ItemKind::Directory).unwrap();
+    let nzb = BlobId::new();
+    nested.nzb_blob = Some(nzb);
+    let nested_file = Item::child(&nested, "e.mkv", ItemKind::NzbFile).unwrap();
+    let unused = Item::child(&platform, "2024", ItemKind::Directory).unwrap();
+    db.insert(
+        &[
+            full.clone(),
+            platform.clone(),
+            year.clone(),
+            nested.clone(),
+            nested_file,
+            unused.clone(),
+        ],
+        &[(nzb, NZB.as_bytes())],
+    )
+    .await
+    .unwrap();
     db.insert(
         &[
             emptied.clone(),
             job,
-            full.clone(),
             file.clone(),
             release.clone(),
             inner.clone(),
@@ -2207,6 +2227,11 @@ async fn serves_every_api_on_one_port_and_applies_settings_live() {
         (content.id, json!("root"), refused),
         (tv.id, json!("configured"), refused),
         (full.id, json!("not_empty"), refused),
+        (platform.id, json!("not_empty"), refused),
+        (year.id, json!("not_empty"), refused),
+        (unused.id, Value::Null, "HTTP/1.1 204 No Content"),
+        (nested.id, Value::Null, "HTTP/1.1 204 No Content"),
+        (year.id, Value::Null, "HTTP/1.1 204 No Content"),
         (emptied.id, Value::Null, "HTTP/1.1 204 No Content"),
     ] {
         let removal = admin_request("GET", &format!("/api/v1/files/{id}/removal"), "");

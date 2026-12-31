@@ -1124,9 +1124,15 @@ impl Queue {
             .item(ItemId::CONTENT)
             .await?
             .ok_or(infinidysk_db::Error::Corrupt("/content is missing"))?;
-        let category = names::sanitize(&job.category).unwrap_or_else(|| "default".to_owned());
-        let category = self.dir(&content, &category).await?;
-        let Some(dir) = self.free_dir(&category, &job.job_name).await? else {
+        let category_name = names::category(&job.category).unwrap_or_else(|| "default".to_owned());
+        let Some(category) = self.category_dir(&content, &category_name).await? else {
+            let reason = "A download already uses the folder of this category.";
+            return self.fail(job, started, reason.into()).await;
+        };
+        let Some(dir) = self
+            .free_dir(&category, &category_name, &job.job_name)
+            .await?
+        else {
             let reason = "Duplicate NZB: the download folder for this NZB already exists.";
             return self.fail(job, started, reason.into()).await;
         };
@@ -1153,7 +1159,7 @@ impl Queue {
             let request = HandoffJob {
                 job: job.id,
                 repair_source,
-                category: &category.name,
+                category: &category_name,
                 folder: &items[0].name,
                 kinds: kinds.map_or(&[], Vec::as_slice),
                 files: files
@@ -1603,11 +1609,33 @@ impl Queue {
             .await?
             .ok_or(infinidysk_db::Error::Corrupt("/content is missing"))?;
         for category in categories {
-            if let Some(category) = names::sanitize(category) {
-                self.dir(&content, &category).await?;
+            if let Some(category) = names::category(category)
+                && self.category_dir(&content, &category).await?.is_none()
+            {
+                tracing::warn!(
+                    %category,
+                    reason = "a download already uses its folder",
+                    "could not create a category folder"
+                );
             }
         }
         Ok(())
+    }
+
+    /// The folder of `category`, a [`names::category`], with the folders above it; `None`
+    /// when a download or a file has the name of one of them.
+    async fn category_dir(&self, content: &Item, category: &str) -> Result<Option<Item>, Error> {
+        let mut dir = content.clone();
+        for (depth, name) in category.split('/').enumerate() {
+            dir = self.dir(&dir, name).await?;
+            // Downloads are only ever below a category, so the first folder is one.
+            if depth > 0
+                && (dir.kind != ItemKind::Directory || self.db.job_folder(dir.id).await?.is_some())
+            {
+                return Ok(None);
+            }
+        }
+        Ok(Some(dir))
     }
 
     async fn dir(&self, parent: &Item, name: &str) -> Result<Item, Error> {
@@ -1630,7 +1658,12 @@ impl Queue {
     /// case-insensitively as Windows clients do.
     // A WARN span so slow-query warnings name the caller even when logs are filtered to warnings.
     #[tracing::instrument(level = "warn", skip_all)]
-    async fn free_dir(&self, parent: &Item, name: &str) -> Result<Option<Item>, Error> {
+    async fn free_dir(
+        &self,
+        parent: &Item,
+        category: &str,
+        name: &str,
+    ) -> Result<Option<Item>, Error> {
         let handoff = self.handoff.get();
         for n in 1..=MAX_DUPLICATES {
             let name = if n == 1 {
@@ -1643,7 +1676,7 @@ impl Queue {
             }
             if let Some(handoff) = handoff
                 && handoff
-                    .taken(&parent.name, &name)
+                    .taken(category, &name)
                     .await
                     .map_err(Error::Handoff)?
             {
@@ -1720,6 +1753,7 @@ fn tree(
 
 /// The job folder in `/content/<category>/<job>/…` and the file can each
 /// have their own duplicate suffix. Sidecars can have multiple extensions.
+/// A category can nest, so every folder below its first one may be the job's.
 fn uses_job_name(file: &Item) -> bool {
     fn without_duplicate(name: &str, max: u32) -> Option<&str> {
         let (stem, digits) = name.strip_suffix(')')?.rsplit_once(" (")?;
@@ -1729,9 +1763,6 @@ fn uses_job_name(file: &Item) -> bool {
         (2..=max).contains(&digits.parse().ok()?).then_some(stem)
     }
 
-    let Some(folder) = file.path.split('/').nth(3) else {
-        return false;
-    };
     let duplicate = file
         .name
         .rsplit_once('.')
@@ -1742,7 +1773,12 @@ fn uses_job_name(file: &Item) -> bool {
             .is_some_and(|s| s.starts_with('.'))
             || duplicate == Some(job)
     };
-    matches(folder) || without_duplicate(folder, MAX_DUPLICATES).is_some_and(matches)
+    let Some((folders, _)) = file.path.rsplit_once('/') else {
+        return false;
+    };
+    folders.split('/').skip(3).any(|folder| {
+        matches(folder) || without_duplicate(folder, MAX_DUPLICATES).is_some_and(matches)
+    })
 }
 
 fn elapsed_ms(started: Instant) -> u64 {

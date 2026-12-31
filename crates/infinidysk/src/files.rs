@@ -138,9 +138,36 @@ pub struct FilePage {
     total: u64,
 }
 
-/// `/content/<category>/…` → `<category>`.
-pub fn category(path: &str) -> Option<String> {
+/// The folders below `/content` of the categories the download client offers.
+pub async fn categories(admin: &Admin) -> Vec<String> {
+    admin
+        .config
+        .read()
+        .await
+        .settings()
+        .sab
+        .categories()
+        .filter_map(names::category)
+        .collect()
+}
+
+/// Whether `path` is `folder` or below it.
+fn within(path: &str, folder: &str) -> bool {
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// `/content/<category>/…` → `<category>`: the deepest of `categories` that holds it, else
+/// the first folder.
+pub fn category(path: &str, categories: &[String]) -> Option<String> {
     let rest = path.strip_prefix("/content/")?;
+    if let Some(category) = categories
+        .iter()
+        .filter(|c| within(rest, c))
+        .max_by_key(|c| c.len())
+    {
+        return Some(category.clone());
+    }
     Some(rest.split('/').next()?.to_owned()).filter(|c| !c.is_empty())
 }
 
@@ -152,12 +179,12 @@ fn storage(kind: ItemKind) -> Option<Storage> {
     }
 }
 
-fn item_entry(item: &Item, path: String, kind: EntryKind) -> FileEntry {
+fn item_entry(item: &Item, path: String, kind: EntryKind, categories: &[String]) -> FileEntry {
     let dir = item.kind == ItemKind::Directory;
     FileEntry {
         pin_state: None,
         name: item.name.clone(),
-        category: category(&item.path),
+        category: category(&item.path, categories),
         path,
         kind,
         item_id: Some(item.id.0),
@@ -173,7 +200,7 @@ fn item_entry(item: &Item, path: String, kind: EntryKind) -> FileEntry {
     }
 }
 
-fn row_entry(row: FileRow) -> FileEntry {
+fn row_entry(row: FileRow, categories: &[String]) -> FileEntry {
     let kind = if row.item.kind == ItemKind::Directory {
         EntryKind::Directory
     } else {
@@ -183,11 +210,11 @@ fn row_entry(row: FileRow) -> FileEntry {
         health: row.health.map(Into::into),
         last_check: row.last_health_check,
         next_check: row.next_health_check,
-        ..item_entry(&row.item, row.item.path.clone(), kind)
+        ..item_entry(&row.item, row.item.path.clone(), kind, categories)
     }
 }
 
-fn node_entry(node: &Node, parent: &str) -> FileEntry {
+fn node_entry(node: &Node, parent: &str, categories: &[String]) -> FileEntry {
     let path = format!("{}/{}", parent.trim_end_matches('/'), node.name());
     let kind = match node.kind() {
         Kind::Dir => EntryKind::Directory,
@@ -196,11 +223,11 @@ fn node_entry(node: &Node, parent: &str) -> FileEntry {
     };
     match node {
         Node::Item(item) | Node::IdFile(item) | Node::Links(Some(item)) => {
-            item_entry(item, path, kind)
+            item_entry(item, path, kind, categories)
         }
         Node::Link { item, target } => FileEntry {
             target: Some(target.clone()),
-            ..item_entry(item, path, kind)
+            ..item_entry(item, path, kind, categories)
         },
         _ => FileEntry {
             pin_state: None,
@@ -283,7 +310,11 @@ pub async fn get_files(
         offset: i64::try_from(offset).unwrap_or(i64::MAX),
     };
     let (rows, total) = admin.vfs.db().files(&query).await?;
-    let entries = rows.into_iter().map(row_entry).collect();
+    let categories = categories(&admin).await;
+    let entries = rows
+        .into_iter()
+        .map(|row| row_entry(row, &categories))
+        .collect();
     Ok(page_with_pins(&admin, entries, total).await)
 }
 
@@ -322,11 +353,12 @@ async fn list_vfs(
     if q.order == Some(SortOrder::Desc) {
         nodes.reverse();
     }
+    let categories = categories(admin).await;
     let entries = nodes
         .iter()
         .skip(offset)
         .take(limit)
-        .map(|n| node_entry(n, path))
+        .map(|n| node_entry(n, path, &categories))
         .collect();
     Ok(page_with_pins(admin, entries, nodes.len() as u64).await)
 }
@@ -452,9 +484,9 @@ pub struct DefectView {
 
 /// The download whose directory holds `item`, if it is still in history.
 async fn job_of(admin: &Admin, item: &Item) -> Result<Option<HistoryEntry>, Fail> {
-    let job_dir: String = item.path.split_inclusive('/').take(4).collect();
     let db = admin.vfs.db();
-    let Some((id, _)) = db.job_at(job_dir.trim_end_matches('/')).await? else {
+    let job_dir = db.job_folder_path(item).await?;
+    let Some((id, _)) = db.job_at(&job_dir).await? else {
         return Ok(None);
     };
     Ok(db.history_entry(id).await?)
@@ -523,7 +555,7 @@ pub async fn get_file(
         health: checks.first().cloned().map(Into::into),
         last_check,
         next_check,
-        ..item_entry(&item, item.path.clone(), kind)
+        ..item_entry(&item, item.path.clone(), kind, &categories(&admin).await)
     };
     admin.pins.annotate(std::slice::from_mut(&mut entry)).await;
     let media = if item.meta_blob.is_some() && media::is_analyzable(&item.name) {
@@ -734,9 +766,10 @@ pub async fn get_removal(
     let item = item(&admin, id).await?;
     let stats = admin.vfs.db().subtree_stats(item.id).await?;
     let job = job_of(&admin, &item).await?;
-    let kept = kept(&admin, &item)
+    let is_category = admin.vfs.db().is_category(&item).await?;
+    let kept = kept(&admin, &item, is_category)
         .await
-        .or_else(|| (is_category(&item) && stats.files > 0).then_some(Kept::NotEmpty));
+        .or_else(|| (is_category && stats.files > 0).then_some(Kept::NotEmpty));
     Ok(Json(RemovalPreview {
         files: stats.files,
         directories: stats.directories,
@@ -757,29 +790,15 @@ fn containing_folder(item: &Item) -> Option<Uuid> {
         .map(|parent| parent.0)
 }
 
-/// `/content/<category>`.
-fn is_category(item: &Item) -> bool {
-    item.parent == Some(ItemId::CONTENT)
-}
-
-/// Why `item` stays whatever is below it: the top two levels of the tree, except
-/// categories the download client no longer offers (the queue recreates offered ones).
-async fn kept(admin: &Admin, item: &Item) -> Option<Kept> {
-    if item.path.split('/').filter(|p| !p.is_empty()).count() >= 3 {
-        return None;
+/// Why `item` stays whatever is below it: the top of the tree, and the categories the
+/// download client offers with the folders above them (the queue recreates those).
+async fn kept(admin: &Admin, item: &Item, is_category: bool) -> Option<Kept> {
+    if !is_category {
+        let top = item.path.split('/').filter(|p| !p.is_empty()).count() < 3;
+        return top.then_some(Kept::Root);
     }
-    if !is_category(item) {
-        return Some(Kept::Root);
-    }
-    let configured = admin
-        .config
-        .read()
-        .await
-        .settings()
-        .sab
-        .categories()
-        .filter_map(names::sanitize)
-        .any(|c| c == item.name);
+    let folder = item.path.strip_prefix("/content/")?;
+    let configured = categories(admin).await.iter().any(|c| within(c, folder));
     configured.then_some(Kept::Configured)
 }
 
@@ -805,7 +824,8 @@ pub async fn delete_file(
     Query(q): Query<RemoveQuery>,
 ) -> Result<StatusCode, Fail> {
     let item = item(&admin, id).await?;
-    if let Some(kept) = kept(&admin, &item).await {
+    let is_category = admin.vfs.db().is_category(&item).await?;
+    if let Some(kept) = kept(&admin, &item, is_category).await {
         return Err(Fail::Bad(kept.reason().to_owned()));
     }
     let job = if q.forget_history {
@@ -814,7 +834,7 @@ pub async fn delete_file(
         None
     };
     let db = admin.vfs.db();
-    if is_category(&item) {
+    if is_category {
         if !db.delete_without_files(item.id).await? {
             return Err(Fail::Bad(Kept::NotEmpty.reason().to_owned()));
         }

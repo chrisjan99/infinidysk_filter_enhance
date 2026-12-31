@@ -665,10 +665,9 @@ impl Discovery {
                 continue;
             }
             // Files with a download record are adopted through import history.
-            let job_dir: String = item.path.split_inclusive('/').take(4).collect();
-            let job_dir = job_dir.trim_end_matches('/');
+            let job_dir = db.job_folder_path(&item).await.map_err(|e| e.to_string())?;
             if db
-                .job_at(job_dir)
+                .job_at(&job_dir)
                 .await
                 .map_err(|e| e.to_string())?
                 .is_some()
@@ -789,7 +788,7 @@ impl Discovery {
 
 /// Where `dropped`, a file under the Arr's completed-downloads folder wherever it
 /// mounted us, may be in our tree, as `(job dir, file)` paths: one guess per segment
-/// naming one of `categories` with a job and file below it, nearest the file first.
+/// starting one of `categories` with a job and file below it, nearest the file first.
 fn content_paths(dropped: &str, categories: &[String]) -> Vec<(String, String)> {
     let parts: Vec<&str> = dropped
         .split(['/', '\\'])
@@ -797,12 +796,25 @@ fn content_paths(dropped: &str, categories: &[String]) -> Vec<(String, String)> 
         .collect();
     (0..parts.len().saturating_sub(2))
         .rev()
-        .filter(|&i| categories.iter().any(|c| c.eq_ignore_ascii_case(parts[i])))
-        .map(|i| {
-            (
-                format!("/content/{}/{}", parts[i], parts[i + 1]),
+        .filter_map(|i| {
+            // The folders of the deepest category that starts here.
+            let depth = categories
+                .iter()
+                .filter_map(|c| {
+                    let folders: Vec<&str> = c.split('/').filter(|p| !p.is_empty()).collect();
+                    let here = parts.get(i..i + folders.len())?;
+                    let starts = !folders.is_empty()
+                        && folders
+                            .iter()
+                            .zip(here)
+                            .all(|(a, b)| a.eq_ignore_ascii_case(b));
+                    (starts && i + folders.len() + 1 < parts.len()).then_some(folders.len())
+                })
+                .max()?;
+            Some((
+                format!("/content/{}", parts[i..=i + depth].join("/")),
                 format!("/content/{}", parts[i..].join("/")),
-            )
+            ))
         })
         .collect()
 }
@@ -1104,6 +1116,23 @@ mod tests {
             content_paths("/data/movies/b.mkv", &cats),
             [],
             "no job folder"
+        );
+        let cats = ["audio".to_owned(), "Audio/2026".to_owned()];
+        assert_eq!(
+            content_paths("/mnt/audio/2026/Job/b.mkv", &cats),
+            [(
+                "/content/audio/2026/Job".to_owned(),
+                "/content/audio/2026/Job/b.mkv".to_owned()
+            )],
+            "the deepest category"
+        );
+        assert_eq!(
+            content_paths("/mnt/audio/2026/b.mkv", &cats),
+            [(
+                "/content/audio/2026".to_owned(),
+                "/content/audio/2026/b.mkv".to_owned()
+            )],
+            "a download named like the folder of a category"
         );
     }
 

@@ -52,12 +52,14 @@ async fn remove(
         ));
     }
     let protected = crate::arr::protected_folders(&used, &settings.sab.manual_category);
-    // `/content/<category>/<job>/…`; `Vfs::remove` already refused anything shallower.
-    let parts_of: Vec<&str> = item.path.split('/').filter(|p| !p.is_empty()).collect();
-    let [_, category, job_name, ..] = parts_of.as_slice() else {
+    // `/content/<category>/<job>/…`; `Vfs::remove` already refused categories.
+    let job_dir = parts.db.job_folder_path(&item).await?;
+    let Some((category, _)) = job_dir
+        .strip_prefix("/content/")
+        .and_then(|below| below.rsplit_once('/'))
+    else {
         return Ok(Removal::Refused("categories cannot be deleted"));
     };
-    let job_dir = format!("/content/{category}/{job_name}");
     let job = parts.db.job_at(&job_dir).await?.map(|(id, _)| id);
     // Like remove unread downloads: check both the folder name and the history row's category
     // (which can differ after name sanitization or a 1.x import).
