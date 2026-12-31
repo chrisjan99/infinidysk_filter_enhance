@@ -22,3 +22,7 @@ db.sqlite-wal
 
 # minisign secret keys (release-keys/README.md); never committed or sent to a build.
 *.key
+
+# Local docker compose settings; never committed.
+/.env
+/docker-compose.yaml
