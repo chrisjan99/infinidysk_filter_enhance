@@ -1,5 +1,55 @@
 # Changelog
 
+## [2.5.0](https://github.com/infinidysk/infinidysk/compare/v2.4.0...v2.5.0) (2026-12-31)
+
+
+### Features
+
+* **api:** export infinidysk_waiting_reads to Prometheus ([#2415](https://github.com/infinidysk/infinidysk/issues/2415)) ([@hoivikaj](https://github.com/hoivikaj)) ([bb08fad](https://github.com/infinidysk/infinidysk/commit/bb08fad9aec8caaa23e2ef7a1827bdb746081e8e))
+* **auth:** let administrators reset a forgotten password from the host ([#2449](https://github.com/infinidysk/infinidysk/issues/2449)) ([@hoivikaj](https://github.com/hoivikaj)) ([dcf2602](https://github.com/infinidysk/infinidysk/commit/dcf2602127a135bec4e74764da687d25c09c8e67))
+* **queue:** apply the saved user agent to NZB requests ([#2469](https://github.com/infinidysk/infinidysk/issues/2469)) ([@hoivikaj](https://github.com/hoivikaj)) ([d737c33](https://github.com/infinidysk/infinidysk/commit/d737c33829319c624a4ef5d53891dfb13d0d56e8))
+* **ui:** group advanced settings and choose how long to keep completed download history ([#2452](https://github.com/infinidysk/infinidysk/issues/2452)) ([@hoivikaj](https://github.com/hoivikaj)) ([2cd4c64](https://github.com/infinidysk/infinidysk/commit/2cd4c64ee22da9a1f0e234f6f84f6b9eac01862f))
+* **ui:** place experimental PAR2 storage after advanced repair settings ([#2453](https://github.com/infinidysk/infinidysk/issues/2453)) ([@hoivikaj](https://github.com/hoivikaj)) ([3c0686e](https://github.com/infinidysk/infinidysk/commit/3c0686ec8ba80d5718eecf63c96d76cc6e6e2bbc))
+* **ui:** search settings by name, effect or related word ([#2473](https://github.com/infinidysk/infinidysk/issues/2473)) ([@hoivikaj](https://github.com/hoivikaj)) ([898ab72](https://github.com/infinidysk/infinidysk/commit/898ab72ea57664cf753b8ec971edfd6d1496fc60))
+* **ui:** separate Arr and streaming client keys in Download client settings ([#2423](https://github.com/infinidysk/infinidysk/issues/2423)) ([@hoivikaj](https://github.com/hoivikaj)) ([341a665](https://github.com/infinidysk/infinidysk/commit/341a665c489c49ad6414f29fb48a60c97873ca7a))
+* **webdav:** control WebDAV and FUSE deletions in advanced settings ([#2454](https://github.com/infinidysk/infinidysk/issues/2454)) ([@hoivikaj](https://github.com/hoivikaj)) ([819fd8f](https://github.com/infinidysk/infinidysk/commit/819fd8f864578e2a9d9dd29557492887b9049f9a))
+
+
+### Bug Fixes
+
+* **api:** move cache directory previews off the FUSE runtime ([#2468](https://github.com/infinidysk/infinidysk/issues/2468)) ([@hoivikaj](https://github.com/hoivikaj)) ([14f53aa](https://github.com/infinidysk/infinidysk/commit/14f53aa601c1d234f59ed9b3028e6422389ddd90))
+* **api:** separate archive update eligibility from container detection ([#2446](https://github.com/infinidysk/infinidysk/issues/2446)) ([@hoivikaj](https://github.com/hoivikaj)) ([852e88a](https://github.com/infinidysk/infinidysk/commit/852e88a6cba9226cd3f895131ad04cadb71570d3))
+* **db:** fail a SQLite backup when the repair store cannot open ([#2421](https://github.com/infinidysk/infinidysk/issues/2421)) ([@hoivikaj](https://github.com/hoivikaj)) ([d5cf32c](https://github.com/infinidysk/infinidysk/commit/d5cf32cc649fddbcc29277563a4088f0c13a8962))
+* **deps:** Bump @fontsource-variable/geist from 5.3.1 to 6.0.1 in /ui ([#2461](https://github.com/infinidysk/infinidysk/issues/2461)) ([@dependabot](https://github.com/dependabot)[bot]) ([1553fbc](https://github.com/infinidysk/infinidysk/commit/1553fbc04d7d727c6b65dc2b918092c663161d3c))
+* **deps:** Bump @fontsource-variable/geist-mono in /ui ([#2459](https://github.com/infinidysk/infinidysk/issues/2459)) ([@dependabot](https://github.com/dependabot)[bot]) ([af78ef7](https://github.com/infinidysk/infinidysk/commit/af78ef7140dbfb967879ab28e960628939d28f07))
+* **deps:** Bump minimatch from 11.0.10 to 11.0.31 in /ui ([#2451](https://github.com/infinidysk/infinidysk/issues/2451)) ([@dependabot](https://github.com/dependabot)[bot]) ([a5936fc](https://github.com/infinidysk/infinidysk/commit/a5936fc3e7fff83e853cc4e082f79228b97e6d6f))
+* **deps:** Bump quick_cache from 0.7.0 to 1.0.0 ([#2460](https://github.com/infinidysk/infinidysk/issues/2460)) ([@dependabot](https://github.com/dependabot)[bot]) ([5440b43](https://github.com/infinidysk/infinidysk/commit/5440b439247aff4c5c14c0795b06b80337cc8731))
+* **deps:** Bump the cargo-minor-patch group with 8 updates ([#2458](https://github.com/infinidysk/infinidysk/issues/2458)) ([@dependabot](https://github.com/dependabot)[bot]) ([7f33f17](https://github.com/infinidysk/infinidysk/commit/7f33f17c6ba04729ea58cf70d939b8aafa750ba3))
+* **deps:** Bump the npm-minor-patch group in /ui with 8 updates ([#2457](https://github.com/infinidysk/infinidysk/issues/2457)) ([@dependabot](https://github.com/dependabot)[bot]) ([828cb6a](https://github.com/infinidysk/infinidysk/commit/828cb6a6409a98b1d16768a05ae721e7323f3e1d))
+* **import:** keep handed off files when a commit is not confirmed ([#2426](https://github.com/infinidysk/infinidysk/issues/2426)) ([@hoivikaj](https://github.com/hoivikaj)) ([329c5b5](https://github.com/infinidysk/infinidysk/commit/329c5b5eb34dfa1eef4ad3e07da80c5484d02625))
+* **import:** preserve 1.x WebDAV password precedence ([#2450](https://github.com/infinidysk/infinidysk/issues/2450)) ([@hoivikaj](https://github.com/hoivikaj)) ([cc6426b](https://github.com/infinidysk/infinidysk/commit/cc6426b30097537325f2bf5cb72fdc1074123c92))
+* **import:** recover files with a leading repost and check duplicate NZB part numbers ([#2438](https://github.com/infinidysk/infinidysk/issues/2438)) ([@hoivikaj](https://github.com/hoivikaj)) ([47bac2a](https://github.com/infinidysk/infinidysk/commit/47bac2ad393cf82fe604b74f4e437f19d8a55809))
+* **import:** skip Decypharr system entries and accept older codec v2 windows ([#2470](https://github.com/infinidysk/infinidysk/issues/2470)) ([@hoivikaj](https://github.com/hoivikaj)) ([952094f](https://github.com/infinidysk/infinidysk/commit/952094fa5b4d2bc647f49cd499721c4bbdd6f402))
+* **mount:** adopt infinidysk-fuse 0.15 and preserve separate lookup timeouts ([#2430](https://github.com/infinidysk/infinidysk/issues/2430)) ([@hoivikaj](https://github.com/hoivikaj)) ([b6bd23d](https://github.com/infinidysk/infinidysk/commit/b6bd23d91b273cc69802b7bae3efb66808ae14ac))
+* **mount:** wait for session cleanup and guard the final unmount against peer recovery ([#2431](https://github.com/infinidysk/infinidysk/issues/2431)) ([@hoivikaj](https://github.com/hoivikaj)) ([a43274b](https://github.com/infinidysk/infinidysk/commit/a43274b03ea095955543943f489c862f9673c10d))
+* **nntp:** prevent TLS certificate errors for Supernews users ([#2411](https://github.com/infinidysk/infinidysk/issues/2411)) ([@hoivikaj](https://github.com/hoivikaj)) ([9c09f23](https://github.com/infinidysk/infinidysk/commit/9c09f2347c3ddf22f276beae565466ba58a44d04))
+* **sab:** send SABnzbd/5.2.0 as the shared NZB download User-Agent ([#2413](https://github.com/infinidysk/infinidysk/issues/2413)) ([@hoivikaj](https://github.com/hoivikaj)) ([81f39ca](https://github.com/infinidysk/infinidysk/commit/81f39ca93c56dc597613a8d75f3fd153abd23de4))
+* **stream:** keep later viewers from losing read-ahead during playback ([#2436](https://github.com/infinidysk/infinidysk/issues/2436)) ([@hoivikaj](https://github.com/hoivikaj)) ([8d8560f](https://github.com/infinidysk/infinidysk/commit/8d8560f67581dd88c6aec3cb75edc5497f40884c))
+* **ui:** performance presets keep your disk cache, and Settings works better on phones and by keyboard ([#2464](https://github.com/infinidysk/infinidysk/issues/2464)) ([@hoivikaj](https://github.com/hoivikaj)) ([56a4096](https://github.com/infinidysk/infinidysk/commit/56a4096e7927f84e9700c8ea30b44a56498e92e7))
+* **ui:** settings search finds the right setting first, and Health and Queue stay still while they load ([#2474](https://github.com/infinidysk/infinidysk/issues/2474)) ([@hoivikaj](https://github.com/hoivikaj)) ([8d5c5d9](https://github.com/infinidysk/infinidysk/commit/8d5c5d947f98db5aa959bc27d0d58ab9bd3b0834))
+* **ui:** stored keys are no longer replaced by accident, and Download client settings are clearer ([#2429](https://github.com/infinidysk/infinidysk/issues/2429)) ([@hoivikaj](https://github.com/hoivikaj)) ([1a99d68](https://github.com/infinidysk/infinidysk/commit/1a99d6802a9a540f3df2ee855c80df46fcf1b0df))
+
+
+### Performance Improvements
+
+* **mount:** report a smaller read size for directories ([#2437](https://github.com/infinidysk/infinidysk/issues/2437)) ([@hoivikaj](https://github.com/hoivikaj)) ([2a1703b](https://github.com/infinidysk/infinidysk/commit/2a1703b8925621f3b91bd86322ae75b2a1a8c102))
+* **stream:** grow read-ahead for sustained direct reads of large articles ([#2414](https://github.com/infinidysk/infinidysk/issues/2414)) ([@hoivikaj](https://github.com/hoivikaj)) ([9c71e1f](https://github.com/infinidysk/infinidysk/commit/9c71e1fc01dabd0fcf2ede25a6fc3b925611c139))
+
+
+### Build System
+
+* **deps:** Bump rust-toolchain from 1.100.1 to 1.101.0 ([#2455](https://github.com/infinidysk/infinidysk/issues/2455)) ([@dependabot](https://github.com/dependabot)[bot]) ([07bd306](https://github.com/infinidysk/infinidysk/commit/07bd3068491076b00180963e91ac073715269411))
+
 ## [2.4.0](https://github.com/infinidysk/infinidysk/compare/v2.3.0...v2.4.0) (2026-12-25)
 
 
