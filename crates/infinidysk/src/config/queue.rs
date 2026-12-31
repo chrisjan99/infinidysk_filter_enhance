@@ -19,7 +19,11 @@ pub enum NzbUserAgent {
 pub struct Queue {
     /// Jobs importing at once, 1 to 10.
     pub concurrency: u8,
-    /// Filename globs (`*`, `?`) dropped from imports on top of the built-in list.
+    /// Leave the built-in list of release info, programs and unpack leftovers out of imports.
+    /// When off, only `extra_blocklist` applies.
+    pub builtin_blocklist: bool,
+    /// Filename globs (`*`, `?`) dropped from imports, on top of the built-in list while that
+    /// is on.
     pub extra_blocklist: Vec<String>,
     /// Days to keep completed downloads in history, 1 to 3650. Null keeps them indefinitely.
     pub history_retention_days: Option<u32>,
@@ -38,6 +42,7 @@ impl Default for Queue {
     fn default() -> Self {
         Self {
             concurrency: 2,
+            builtin_blocklist: true,
             extra_blocklist: Vec::new(),
             history_retention_days: Some(Self::HISTORY_DAYS),
             nzb_retention_days: 30,

@@ -5138,13 +5138,20 @@ export interface components {
         /** @description Import queue choices; everything else is fixed by `infinidysk-lab:docs/import-policy.md`. */
         Queue: {
             /**
+             * @description Leave the built-in list of release info, programs and unpack leftovers out of imports.
+             *     When off, only `extra_blocklist` applies.
+             * @default true
+             */
+            builtin_blocklist: boolean;
+            /**
              * Format: int32
              * @description Jobs importing at once, 1 to 10.
              * @default 2
              */
             concurrency: number;
             /**
-             * @description Filename globs (`*`, `?`) dropped from imports on top of the built-in list.
+             * @description Filename globs (`*`, `?`) dropped from imports, on top of the built-in list while that
+             *     is on.
              * @default []
              */
             extra_blocklist: string[];
@@ -6026,6 +6033,7 @@ export interface components {
             providers: components["schemas"]["Provider"][];
             /**
              * @default {
+             *       "builtin_blocklist": true,
              *       "concurrency": 2,
              *       "extra_blocklist": [],
              *       "history_retention_days": 30,

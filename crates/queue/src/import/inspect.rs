@@ -1009,6 +1009,7 @@ mod tests {
             requests: tokio::sync::Semaphore::new(CONCURRENCY),
             progress: Arc::new(Progress::default()),
             verify_article_offsets: false,
+            builtin_blocklist: true,
             blocklist: vec![],
             bodies: Mutex::default(),
             password: None,

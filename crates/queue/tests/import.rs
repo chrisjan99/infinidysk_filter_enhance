@@ -4302,6 +4302,84 @@ async fn a_blocklisted_nzb_is_not_followed() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn without_the_built_in_list_only_the_users_patterns_drop_files() {
+    let video = mkv(10_000, 1);
+    let clip = post("m", "Clip.mkv", &video, 1000);
+    let info = post("i", "info.nfo", &[3; 500], 1000);
+    let tool = post("e", "tool.exe", &[4; 500], 1000);
+    let loose = nzb(&[
+        ("Clip.mkv", &clip, video.len(), 1000),
+        ("info.nfo", &info, 500, 1000),
+        ("tool.exe", &tool, 500, 1000),
+    ]);
+    let archive = sevenzip(&[
+        ("Clip.mkv", &video),
+        ("info.nfo", &[3; 500]),
+        ("tool.exe", &[4; 500]),
+    ]);
+    let pack = post("p", "pack.7z", &archive, 1000);
+    let packed = nzb(&[("pack.7z", &pack, archive.len(), 1000)]);
+    let (_server, queue) = setup([clip, info, tool, pack].concat()).await;
+    let db = queue.db().clone();
+
+    let user = || vec!["*.EXE".to_owned()];
+    for (builtin, blocklist, want) in [
+        (true, vec![], &["job.mkv"][..]),
+        (false, vec![], &["info.nfo", "job.mkv", "tool.exe"][..]),
+        (false, user(), &["info.nfo", "job.mkv"][..]),
+    ] {
+        queue.update_rules(|r| {
+            r.builtin_blocklist = builtin;
+            r.blocklist = blocklist;
+        });
+        for xml in [&loose, &packed] {
+            let report = inspect(&queue, xml, None).await;
+            assert!(report.failure.is_none(), "{:?}", report.failure);
+            let history = run(&queue, &db, xml).await;
+            assert_eq!(
+                history.status,
+                JobStatus::Completed,
+                "{:?}",
+                history.fail_message
+            );
+            let job = db
+                .item(history.download_dir.unwrap())
+                .await
+                .unwrap()
+                .unwrap();
+            let files = db.children(job.id).await.unwrap();
+            let mut names: Vec<_> = files.iter().map(|i| i.name.as_str()).collect();
+            names.sort_unstable();
+            assert_eq!(names, want, "built-in list: {builtin}");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_nfo_beside_an_inner_nzb_is_no_release_without_the_built_in_list() {
+    let clip = post("c", "Clip.mkv", &mkv(4000, 1), 1000);
+    let release = nzb(&[("Clip.mkv", &clip, 4000, 1000)]);
+    let inner = post("n", "release.nzb", &release, 1000);
+    let info = post("i", "info.nfo", &[3; 500], 1000);
+    let outer = nzb(&[
+        ("release.nzb", &inner, release.len(), 1000),
+        ("info.nfo", &info, 500, 1000),
+    ]);
+    let (server, queue) = setup([clip, inner, info].concat()).await;
+    queue.update_rules(|r| r.builtin_blocklist = false);
+
+    let history = run(&queue, queue.db(), &outer).await;
+    assert_eq!(
+        history.status,
+        JobStatus::Completed,
+        "{:?}",
+        history.fail_message
+    );
+    let (read, faults) = read_clip(&server, queue.db()).await;
+    assert!(faults.is_empty() && read == mkv(4000, 1));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn without_par2_an_unavailable_plain_file_keeps_the_sab_failure() {
     let notes = post("t", "notes.txt", &[3; 500], 1000);
     let outer = nzb(&[("notes.txt", &notes, 500, 1000)]);

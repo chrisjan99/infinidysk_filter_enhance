@@ -98,14 +98,19 @@ pub fn classify(name: &str) -> Kind {
 
 pub use infinidysk_core::media::is_video;
 
-/// Files never worth importing: PAR2 and release info, unpack leftovers, and programs.
+/// Unpack leftovers, dropped with the extensions in [`BLOCKED`].
 const BLOCKED_GLOBS: &[&str] = &["*.unpack.*", "*unpack.mkv"];
 
-/// Files never worth importing, plus those matching an `extra` glob.
-pub fn is_blocked(name: &str, extra: &[String]) -> bool {
+/// Whether the built-in list drops this file: PAR2 and release info, unpack leftovers, and
+/// programs.
+pub fn is_junk(name: &str) -> bool {
     ext(name).is_some_and(|(_, e)| BLOCKED.iter().any(|b| e.eq_ignore_ascii_case(b)))
         || BLOCKED_GLOBS.iter().any(|g| glob(g, name))
-        || extra.iter().any(|g| glob(g, name))
+}
+
+/// Whether `name` matches one of `globs`.
+pub fn matches_any(name: &str, globs: &[String]) -> bool {
+    globs.iter().any(|g| glob(g, name))
 }
 
 /// Case-insensitive match of `name` against `pattern`, where `*` is any run of characters
@@ -426,11 +431,12 @@ mod tests {
             "read.txt",
             "cover1.jpg",
         ] {
-            assert!(is_blocked(name, &extra), "{name}");
+            assert!(is_junk(name) || matches_any(name, &extra), "{name}");
         }
         for name in ["a.mkv", "cover12.jpg", "a.txt.srt"] {
-            assert!(!is_blocked(name, &extra), "{name}");
+            assert!(!is_junk(name) && !matches_any(name, &extra), "{name}");
         }
+        assert!(!is_junk("read.txt") && !matches_any("setup.exe", &extra));
         assert!(glob("a*b*c", "aXbYbZc") && !glob("a*b", "ab c"));
         assert!(is_sample("show-SAMPLE") && is_sample("x.proof.y"));
         assert!(!is_sample("samples") && !is_sample("example"));

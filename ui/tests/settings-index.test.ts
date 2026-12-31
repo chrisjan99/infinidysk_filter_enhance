@@ -55,6 +55,7 @@ test("what people look for finds the setting that does it", () => {
   assert.equal(find("change password")[0], "password");
   assert.deepEqual(find("SABnzbd user-agent"), ["queue.nzb_user_agent"]);
   assert.equal(find("sabnzbd api key")[0], "sab.api_key");
+  includes(find("extensions"), "queue.builtin_blocklist", "queue.extra_blocklist");
 });
 
 test("the words may match different texts of a setting, but all have to match", () => {

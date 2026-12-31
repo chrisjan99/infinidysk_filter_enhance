@@ -447,12 +447,19 @@ export const rows: Record<RowKey, Row | Slug | RowKey | null> = {
     panel: "settings.imports.panel",
     match: ["settings.imports.concurrency_hint", "settings.imports.concurrency_tip"],
   },
+  "queue.builtin_blocklist": {
+    category: "imports",
+    id: "queue-builtin-blocklist",
+    label: "settings.imports.builtin_blocklist",
+    panel: "settings.imports.panel",
+    match: ["settings.imports.builtin_blocklist_hint"],
+  },
   "queue.extra_blocklist": {
     category: "imports",
     id: "blocked-files",
     label: "settings.imports.blocklist",
     panel: "settings.imports.panel",
-    match: ["settings.imports.blocklist_hint"],
+    match: ["settings.imports.blocklist_hint", "settings.imports.blocklist_only_hint"],
   },
   "arr.queue_management": {
     category: "imports",
@@ -916,6 +923,7 @@ const searchWords: Record<string, MessageKey> = {
   "performance.disk_cache_enabled": "settings.search.words.disk_cache",
   "performance.memory_cache_mb": "settings.search.words.memory_cache",
   "performance.read_ahead_mb": "settings.search.words.read_ahead",
+  "queue.builtin_blocklist": "settings.search.words.builtin_blocklist",
   "queue.concurrency": "settings.search.words.concurrency",
   "queue.extra_blocklist": "settings.search.words.blocked_files",
   "queue.history_retention_days": "settings.search.words.history",

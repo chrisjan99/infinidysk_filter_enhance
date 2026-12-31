@@ -1547,6 +1547,7 @@ fn set_rules(queue: &Queue, settings: &Settings) {
     queue.update_rules(|r| {
         r.check_percent = settings.health.import_check_percent;
         r.verify_article_offsets = settings.queue.verify_article_offsets;
+        r.builtin_blocklist = settings.queue.builtin_blocklist;
         r.blocklist.clone_from(&settings.queue.extra_blocklist);
     });
 }
@@ -2075,6 +2076,7 @@ mod tests {
             let settings = Settings {
                 queue: config::Queue {
                     verify_article_offsets: verify,
+                    builtin_blocklist: !verify,
                     ..config::Queue::default()
                 },
                 health: config::Health {
@@ -2088,6 +2090,7 @@ mod tests {
             queue.update_rules(|rules| {
                 assert_eq!(rules.check_percent, import_percent);
                 assert_eq!(rules.verify_article_offsets, verify);
+                assert_eq!(rules.builtin_blocklist, !verify);
             });
             assert_eq!(
                 health_settings(&settings.health).sample_percent,

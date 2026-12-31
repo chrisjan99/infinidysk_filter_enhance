@@ -1298,11 +1298,25 @@ export function Settings() {
                       onValueChange={([concurrency]) => patch("queue", { concurrency })}
                     />
                   </Field>
+                  <Toggle
+                    id="queue-builtin-blocklist"
+                    label={label(t("settings.imports.builtin_blocklist"), "queue.builtin_blocklist")}
+                    hint={t("settings.imports.builtin_blocklist_hint")}
+                    disabled={locked("queue.builtin_blocklist")}
+                    checked={draft.queue.builtin_blocklist}
+                    onChange={(builtin_blocklist) => patch("queue", { builtin_blocklist })}
+                  />
                   <Field
                     id="blocked-files"
                     group
                     label={label(t("settings.imports.blocklist"), "queue.extra_blocklist")}
-                    hint={<Trans i18nKey="settings.imports.blocklist_hint" components={{ code: <code /> }} />}
+                    hint={
+                      draft.queue.builtin_blocklist ? (
+                        <Trans i18nKey="settings.imports.blocklist_hint" components={{ code: <code /> }} />
+                      ) : (
+                        <Trans i18nKey="settings.imports.blocklist_only_hint" components={{ code: <code /> }} />
+                      )
+                    }
                   >
                     <TextList
                       value={draft.queue.extra_blocklist}
@@ -1313,7 +1327,7 @@ export function Settings() {
                       add={t("settings.imports.blocklist_add")}
                       // A filename pattern is the same in every language. i18next-instrument-ignore-next-line
                       placeholder="*.txt"
-                      empty={t("settings.imports.blocklist_empty")}
+                      empty={draft.queue.builtin_blocklist ? t("settings.imports.blocklist_empty") : t("settings.imports.blocklist_only_empty")}
                     />
                   </Field>
                 </SettingsPanel>

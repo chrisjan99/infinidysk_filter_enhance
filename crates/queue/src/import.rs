@@ -95,7 +95,9 @@ pub struct Rules {
     pub check_percent: u8,
     /// Verify decoded offsets even when the first and last articles fit.
     pub verify_article_offsets: bool,
-    /// Extra filename globs to drop.
+    /// Drop the files on the built-in list too.
+    pub builtin_blocklist: bool,
+    /// Filename globs to drop.
     pub blocklist: Vec<String>,
     /// Media kinds the Arrs owning each lowercased category import.
     pub owners: HashMap<String, Vec<media::Kind>>,
@@ -106,6 +108,7 @@ impl Default for Rules {
         Self {
             check_percent: media::SAMPLE_PERCENT,
             verify_article_offsets: false,
+            builtin_blocklist: true,
             blocklist: Vec::new(),
             owners: HashMap::new(),
         }
@@ -527,7 +530,9 @@ struct Job {
     verify_article_offsets: bool,
     requests: Semaphore,
     progress: Arc<Progress>,
-    /// Extra filename globs to drop.
+    /// Drop the files on the built-in list too.
+    builtin_blocklist: bool,
+    /// Filename globs to drop.
     blocklist: Vec<String>,
     /// Validated bodies by message-id: first and last segments and archive headers, read
     /// again by later steps. Articles read only for headers keep just their ends.
@@ -544,7 +549,8 @@ struct Job {
 
 impl Job {
     fn blocks(&self, name: &str) -> bool {
-        names::is_blocked(name, &self.blocklist)
+        (self.builtin_blocklist && names::is_junk(name))
+            || names::matches_any(name, &self.blocklist)
     }
 
     /// The bodies. One the segment cache has let go of is cut when it is read
@@ -757,6 +763,7 @@ fn job(
         verify_article_offsets: rules.verify_article_offsets && inspection.is_none(),
         requests: Semaphore::new(CONCURRENCY),
         progress,
+        builtin_blocklist: rules.builtin_blocklist,
         blocklist: rules.blocklist.clone(),
         bodies: Mutex::default(),
         password: password.map(str::to_owned),
@@ -1493,7 +1500,8 @@ async fn attempt(
 }
 
 /// The NZB file a job holds in place of a release: every file that is not blocked is an
-/// NZB. `None` when the job holds anything else
+/// NZB. Files on the built-in list never count, also when imports keep them: an NFO beside
+/// the NZB does not make it a release. `None` when the job holds anything else
 /// (`infinidysk-lab:docs/import-policy.md` §5.2.1).
 async fn inner_nzb(job: &Job, outputs: &[Output]) -> Result<Option<Vec<u8>>, Error> {
     let is_nzb = |name: &str| {
@@ -1505,7 +1513,7 @@ async fn inner_nzb(job: &Job, outputs: &[Output]) -> Result<Option<Vec<u8>>, Err
         let Some(name) = output.path.last() else {
             continue;
         };
-        if job.blocks(name) {
+        if names::is_junk(name) || job.blocks(name) {
             continue;
         }
         if !is_nzb(name) {
