@@ -143,6 +143,36 @@ Next steps in the docs:
 3. [Connect your Arr apps](https://www.infinidysk.com/v2/install/connect-arr/)
 4. [Settings](https://www.infinidysk.com/v2/reference/settings/)
 
+## Choose which files imports leave out
+
+Imports leave out junk and executables by filename. You decide what is on that list under **Settings → Imports**:
+
+- **Block junk and executables** turns the built-in list on or off. It is on by default.
+- **Blocked files** holds your own patterns, such as `*.exe`. `*` matches any run of characters, `?` matches one, and case is ignored. Write `*.exe`, not `.exe`.
+
+| Built-in list | Your patterns | Left out by filename |
+|---|---|---|
+| On | Any | The built-in list and your patterns |
+| Off | `*.exe`, `*.bat`, `*.com` | Only your patterns |
+| Off | None | Nothing |
+
+The built-in list covers `.par2`, `.nfo`, `.sfv`, `.srr`, `.srs`, `.exe`, `.scr`, `.bat`, `.cmd`, `.com`, `.lnk`, `.url`, `.vbs` and `.ps1` files, and unpack leftovers (`*.unpack.*`, `*unpack.mkv`).
+
+To set both with environment variables:
+
+```yaml
+environment:
+  INFINIDYSK__QUEUE__BUILTIN_BLOCKLIST: "false"
+  INFINIDYSK__QUEUE__EXTRA_BLOCKLIST: '["*.exe", "*.bat", "*.com"]'
+```
+
+A setting that comes from an environment variable is locked in the UI.
+
+- A change applies to new imports, without a restart. To get files that an earlier import left out, import the NZB again.
+- PAR2 files posted directly in the NZB never appear in the library. infinidysk uses them for repairs.
+- Video samples are still left out, and a category that an Arr uses still needs a file of the type that Arr imports.
+- With the built-in list off, programs can appear in your library unless you block them.
+
 ## Status
 
 2.x is a from-scratch rewrite, so it does not have every 1.x feature yet.
@@ -154,6 +184,7 @@ Next steps in the docs:
 - SABnzbd API for Sonarr, Radarr, Lidarr, Whisparr, Sportarr and Chaptarr
 - Symlink or STRM import: symlinks for Plex and other apps on the mount host, STRM files for Emby, Jellyfin and Kodi without the mount
 - NZBs with plain files, multipart files and stored RAR4, RAR5 and 7z members, including encrypted members when the NZB name or metadata carries the password
+- An optional built-in blocklist for junk and executables, plus [your own filename patterns](#choose-which-files-imports-leave-out)
 - Providers picked from a built-in catalog with backbones, priority levels, a download speed limit and per-provider quotas, optionally all through one SOCKS5 proxy
 - Health checks with media analysis, replacement through the Arr, and optional [PAR2 repair](https://www.infinidysk.com/v2/how-it-works/health/#par2-repair)
 - Optional [private S3-compatible storage for PAR2 repairs](https://www.infinidysk.com/v2/operate/repair-bucket/) as an experiment
