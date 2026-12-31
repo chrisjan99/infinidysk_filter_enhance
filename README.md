@@ -153,6 +153,28 @@ A category can be a path of several folders, such as `audio/2026`. Add it under 
 - You cannot delete a category folder while the category is in the settings. After you remove it there, you can delete the folder once no files are left in it.
 - The cleanup of unlinked files also removes empty nested folders that are not in the settings.
 
+## Skip the NZB folder
+
+Each import gets a folder named after its NZB. When the archive inside already has a folder of its own, that gives you two: `/content/movies/<nzb-name>/<folder>/`. To avoid that, turn on **Skip the NZB folder when files have their own** under **Settings → Imports**. It is off by default.
+
+| What the download holds | Setting off | Setting on |
+|---|---|---|
+| One folder with every file in it | `movies/<nzb-name>/<folder>/` | `movies/<folder>/` |
+| A folder with the same name as the NZB | `movies/<nzb-name>/<nzb-name>/` | `movies/<nzb-name>/` |
+| Loose files, or several folders | `movies/<nzb-name>/` | `movies/<nzb-name>/` |
+
+To set it with an environment variable:
+
+```yaml
+environment:
+  INFINIDYSK__QUEUE__USE_INNER_FOLDER: "true"
+```
+
+- A change applies to new imports, without a restart. To change an existing download, delete it and import its NZB again. If you import again without deleting it, the new folder can get a suffix such as ` (2)`.
+- Files never go straight into the category folder. Every download keeps one folder of its own.
+- Folders that only describe their contents, such as `VIDEO_TS`, `BDMV` or `Subs`, stay inside the NZB folder.
+- The NZB folder also stays when skipping it would put two files in the same place, or could show a private NZB name in alerts. An NZB name that carries a password is one example.
+
 ## Choose which files imports leave out
 
 Imports leave out junk and executables by filename. You decide what is on that list under **Settings → Imports**:
@@ -195,6 +217,7 @@ A setting that comes from an environment variable is locked in the UI.
 - Symlink or STRM import: symlinks for Plex and other apps on the mount host, STRM files for Emby, Jellyfin and Kodi without the mount
 - NZBs with plain files, multipart files and stored RAR4, RAR5 and 7z members, including encrypted members when the NZB name or metadata carries the password
 - Categories with [nested folders](#sort-imports-into-nested-folders), such as `audio/2026`
+- An option to [skip the NZB folder](#skip-the-nzb-folder) when a download has a folder of its own
 - An optional built-in blocklist for junk and executables, plus [your own filename patterns](#choose-which-files-imports-leave-out)
 - Providers picked from a built-in catalog with backbones, priority levels, a download speed limit and per-provider quotas, optionally all through one SOCKS5 proxy
 - Health checks with media analysis, replacement through the Arr, and optional [PAR2 repair](https://www.infinidysk.com/v2/how-it-works/health/#par2-repair)
