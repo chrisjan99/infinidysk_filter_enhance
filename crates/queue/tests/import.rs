@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use infinidysk_core::{FileMeta, ItemId, blob, media};
+use infinidysk_core::{FileMeta, ItemId, ItemKind, blob, media};
 use infinidysk_db::{Db, Handoff, JobStatus};
 use infinidysk_nntp::{Client, Downloads, Endpoint, Pool, PoolConfig, Provider, TlsMode};
 use infinidysk_queue::import::{self, Inspection};
@@ -4357,6 +4357,187 @@ async fn a_category_nests_folders_and_never_takes_over_a_download() {
     let done = submit("backup_files/Disc", "2023.nzb").await;
     assert_eq!(done.status, JobStatus::Completed);
     assert!(at("/content/backup_files/Disc/2023 (2)").await.is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_that_holds_the_download_replaces_the_nzb_folder() {
+    let video = mkv(10_000, 1);
+    let text = vec![3; 500];
+    let pack = |id: &str, files: &[&str]| {
+        let members: Vec<(&str, &[u8])> = files
+            .iter()
+            .map(|f| {
+                (
+                    *f,
+                    if media::is_video(f) {
+                        &video[..]
+                    } else {
+                        &text[..]
+                    },
+                )
+            })
+            .collect();
+        let archive = sevenzip(&members);
+        let posted = post(id, "pack.7z", &archive, 1000);
+        (posted, archive.len())
+    };
+    let loose = post("l", "list.txt", &text, 1000);
+    let same = [
+        "JOB/Plain Clip Name.mkv",
+        "JOB/Plain Clip Name.srt",
+        "JOB/more/b.srt",
+    ];
+    // The files of an archive, whether a file is posted beside it, and what the category
+    // then holds without and with the setting.
+    let cases = [
+        (
+            pack("a", &same),
+            false,
+            &[
+                "job/JOB/Plain Clip Name.mkv",
+                "job/JOB/Plain Clip Name.srt",
+                "job/JOB/more/b.srt",
+            ][..],
+            &[
+                "job/Plain Clip Name.mkv",
+                "job/Plain Clip Name.srt",
+                "job/more/b.srt",
+            ][..],
+        ),
+        (
+            pack("b", &same),
+            true,
+            &[
+                "job/JOB/Plain Clip Name.mkv",
+                "job/JOB/Plain Clip Name.srt",
+                "job/JOB/more/b.srt",
+                "job/list.txt",
+            ],
+            &[
+                "job/Plain Clip Name.mkv",
+                "job/Plain Clip Name.srt",
+                "job/list.txt",
+                "job/more/b.srt",
+            ],
+        ),
+        (
+            pack("c", &["Other/Plain Clip Name.mkv", "Other/more/b.srt"]),
+            false,
+            &["job/Other/Plain Clip Name.mkv", "job/Other/more/b.srt"],
+            &["Other/Plain Clip Name.mkv", "Other/more/b.srt"],
+        ),
+        (
+            pack("d", &["Other/Plain Clip Name.mkv", "Next/b.srt"]),
+            false,
+            &["job/Next/b.srt", "job/Other/Plain Clip Name.mkv"],
+            &["job/Next/b.srt", "job/Other/Plain Clip Name.mkv"],
+        ),
+        (
+            pack("e", &["VIDEO_TS/Plain Clip Name.mkv"]),
+            false,
+            &["job/VIDEO_TS/Plain Clip Name.mkv"],
+            &["job/VIDEO_TS/Plain Clip Name.mkv"],
+        ),
+        // Lifting would put two files in one place.
+        (
+            pack("f", &["job/Plain Clip Name.mkv", "job/list.txt"]),
+            true,
+            &[
+                "job/job/Plain Clip Name.mkv",
+                "job/job/list.txt",
+                "job/list.txt",
+            ],
+            &[
+                "job/job/Plain Clip Name.mkv",
+                "job/job/list.txt",
+                "job/list.txt",
+            ],
+        ),
+    ];
+    let mut articles = loose.clone();
+    for ((posted, _), ..) in &cases {
+        articles.extend(posted.iter().cloned());
+    }
+    let (_server, queue) = setup(articles).await;
+    let db = queue.db().clone();
+
+    for ((posted, len), beside, off, on) in &cases {
+        let mut files = vec![("pack.7z", &posted[..], *len, 1000)];
+        if *beside {
+            files.push(("list.txt", &loose[..], text.len(), 1000));
+        }
+        let xml = nzb(&files);
+        for (enabled, want) in [(false, off), (true, on)] {
+            queue.update_rules(|r| r.use_inner_folder = enabled);
+            let history = run(&queue, &db, &xml).await;
+            assert_eq!(
+                history.status,
+                JobStatus::Completed,
+                "{:?}",
+                history.fail_message
+            );
+            let dir = history.download_dir.unwrap();
+            let folder = db.item(dir).await.unwrap().unwrap();
+            assert_eq!(
+                db.job_at(&folder.path).await.unwrap().unwrap().0,
+                history.id
+            );
+            let category = db.item(folder.parent.unwrap()).await.unwrap().unwrap();
+            let mut found = Vec::new();
+            let mut open = vec![dir];
+            while let Some(parent) = open.pop() {
+                for item in db.children(parent).await.unwrap() {
+                    if item.kind == ItemKind::Directory {
+                        open.push(item.id);
+                    } else {
+                        found.push(item.path[category.path.len() + 1..].to_owned());
+                    }
+                }
+            }
+            found.sort_unstable();
+            assert_eq!(found, *want, "setting: {enabled}");
+            db.delete_item(dir).await.unwrap();
+            assert_eq!(db.children(category.id).await.unwrap(), []);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_inner_folder_does_not_expose_an_unverified_nzb_name() {
+    let video = mkv(10_000, 1);
+    // The video of an obfuscated folder is named after the job.
+    let archive = sevenzip(&[("0123456789abcdef0123456789abcdef/Clip.mkv", &video)]);
+    let pack = post("p", "pack.7z", &archive, 1000);
+    let xml = nzb(&[("pack.7z", &pack, archive.len(), 1000)]);
+    let (_server, queue) = setup(pack).await;
+    // Submission names are only kept for an observer.
+    let (queue, _seen) = observed(queue);
+    let db = queue.db().clone();
+    queue.update_rules(|r| r.use_inner_folder = true);
+
+    for (name, folder, shown) in [
+        (
+            "Clip.nzb",
+            "0123456789abcdef0123456789abcdef/Clip.mkv",
+            "Clip.mkv",
+        ),
+        (
+            r"job Password=placeholder-prefix\Clip.nzb",
+            "Clip/0123456789abcdef0123456789abcdef/Clip.mkv",
+            "Unnamed file",
+        ),
+    ] {
+        let history = run_as(&queue, &db, name, &xml).await;
+        assert_eq!(history.status, JobStatus::Completed);
+        let dir = history.download_dir.unwrap();
+        let mut item = db.item(dir).await.unwrap().unwrap();
+        while item.kind == ItemKind::Directory {
+            item = db.children(item.id).await.unwrap().remove(0);
+        }
+        assert!(item.path.ends_with(&format!("/{folder}")), "{}", item.path);
+        assert_eq!(queue.file_report_name(&item), shown);
+        db.delete_item(dir).await.unwrap();
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

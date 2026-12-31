@@ -5170,6 +5170,12 @@ export interface components {
             /** @default sabnzbd */
             nzb_user_agent: components["schemas"]["NzbUserAgent"];
             /**
+             * @description Name the download folder after the one folder that holds a download's files, instead
+             *     of putting that folder into one named after the NZB.
+             * @default false
+             */
+            use_inner_folder: boolean;
+            /**
              * @description Read whole files during import to verify each article's decoded offset.
              * @default false
              */
@@ -6039,6 +6045,7 @@ export interface components {
              *       "history_retention_days": 30,
              *       "nzb_retention_days": 30,
              *       "nzb_user_agent": "sabnzbd",
+             *       "use_inner_folder": false,
              *       "verify_article_offsets": false
              *     }
              */

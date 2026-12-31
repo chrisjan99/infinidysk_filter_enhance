@@ -1330,6 +1330,14 @@ export function Settings() {
                       empty={draft.queue.builtin_blocklist ? t("settings.imports.blocklist_empty") : t("settings.imports.blocklist_only_empty")}
                     />
                   </Field>
+                  <Toggle
+                    id="queue-use-inner-folder"
+                    label={label(t("settings.imports.use_inner_folder"), "queue.use_inner_folder")}
+                    hint={t("settings.imports.use_inner_folder_hint")}
+                    disabled={locked("queue.use_inner_folder")}
+                    checked={draft.queue.use_inner_folder}
+                    onChange={(use_inner_folder) => patch("queue", { use_inner_folder })}
+                  />
                 </SettingsPanel>
                 <SettingsPanel title={t("settings.imports.arr_queue")}>
                   <Toggle

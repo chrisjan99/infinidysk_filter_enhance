@@ -461,6 +461,13 @@ export const rows: Record<RowKey, Row | Slug | RowKey | null> = {
     panel: "settings.imports.panel",
     match: ["settings.imports.blocklist_hint", "settings.imports.blocklist_only_hint"],
   },
+  "queue.use_inner_folder": {
+    category: "imports",
+    id: "queue-use-inner-folder",
+    label: "settings.imports.use_inner_folder",
+    panel: "settings.imports.panel",
+    match: ["settings.imports.use_inner_folder_hint"],
+  },
   "arr.queue_management": {
     category: "imports",
     id: "queue-management",
@@ -929,6 +936,7 @@ const searchWords: Record<string, MessageKey> = {
   "queue.history_retention_days": "settings.search.words.history",
   "queue.nzb_retention_days": "settings.search.words.nzb_retention",
   "queue.nzb_user_agent": "settings.search.words.nzb_user_agent",
+  "queue.use_inner_folder": "settings.search.words.use_inner_folder",
   "rclone_rc.enabled": "settings.search.words.rclone",
   "remove-dead-links": "settings.search.words.remove_dead_links",
   "remove-unlinked": "settings.search.words.remove_unlinked",

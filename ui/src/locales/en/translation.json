@@ -2959,6 +2959,8 @@
       "shorten_message_one": "The next daily cleanup will permanently remove completed entries older than one day. Downloads stay, but the Remove unlinked files job can later delete files without library links.",
       "shorten_message_other": "The next daily cleanup will permanently remove completed entries older than {{count, number}} days. Downloads stay, but the Remove unlinked files job can later delete files without library links.",
       "shorten_title": "Keep less download history?",
+      "use_inner_folder": "Skip the NZB folder when files have their own",
+      "use_inner_folder_hint": "When one folder holds everything in a download, it becomes the download folder instead of going into one named after the NZB. A folder with the same name as the NZB is never repeated. Loose files still go into a folder named after the NZB. Applies to new imports.",
       "user_agent": "NZB user agent",
       "user_agent_hint": "Applies to NZB downloads and provider speed tests. Some indexers may refuse downloads from clients they do not recognize.",
       "verify_offsets": "Verify article offsets",
@@ -3297,6 +3299,7 @@
         "timestamps": "1.x, modtime, modified date, 1970",
         "trusted_proxies": "reverse proxy, nginx, Traefik, Caddy",
         "update_check": "upgrade, release",
+        "use_inner_folder": "duplicate folder, nested, subfolder, archive, rar, directory, flatten",
         "webdav": "URL, server address, port"
       }
     },

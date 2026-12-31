@@ -25,6 +25,9 @@ pub struct Queue {
     /// Filename globs (`*`, `?`) dropped from imports, on top of the built-in list while that
     /// is on.
     pub extra_blocklist: Vec<String>,
+    /// Name the download folder after the one folder that holds a download's files, instead
+    /// of putting that folder into one named after the NZB.
+    pub use_inner_folder: bool,
     /// Days to keep completed downloads in history, 1 to 3650. Null keeps them indefinitely.
     pub history_retention_days: Option<u32>,
     /// Days an NZB is kept after nothing uses it anymore; 0 deletes it at once.
@@ -44,6 +47,7 @@ impl Default for Queue {
             concurrency: 2,
             builtin_blocklist: true,
             extra_blocklist: Vec::new(),
+            use_inner_folder: false,
             history_retention_days: Some(Self::HISTORY_DAYS),
             nzb_retention_days: 30,
             nzb_user_agent: NzbUserAgent::default(),

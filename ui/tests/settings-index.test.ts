@@ -56,6 +56,7 @@ test("what people look for finds the setting that does it", () => {
   assert.deepEqual(find("SABnzbd user-agent"), ["queue.nzb_user_agent"]);
   assert.equal(find("sabnzbd api key")[0], "sab.api_key");
   includes(find("extensions"), "queue.builtin_blocklist", "queue.extra_blocklist");
+  includes(find("duplicate folder"), "queue.use_inner_folder");
 });
 
 test("the words may match different texts of a setting, but all have to match", () => {

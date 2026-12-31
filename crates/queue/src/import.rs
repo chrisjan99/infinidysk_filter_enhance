@@ -99,6 +99,9 @@ pub struct Rules {
     pub builtin_blocklist: bool,
     /// Filename globs to drop.
     pub blocklist: Vec<String>,
+    /// Name the download folder after the one folder that holds the files, instead of
+    /// putting that folder into one named after the NZB.
+    pub use_inner_folder: bool,
     /// Media kinds the Arrs owning each lowercased category import.
     pub owners: HashMap<String, Vec<media::Kind>>,
 }
@@ -110,6 +113,7 @@ impl Default for Rules {
             verify_article_offsets: false,
             builtin_blocklist: true,
             blocklist: Vec::new(),
+            use_inner_folder: false,
             owners: HashMap::new(),
         }
     }

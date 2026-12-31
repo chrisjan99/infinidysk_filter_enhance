@@ -2,7 +2,7 @@
 //! `/content/<category>/<job>`.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -1114,7 +1114,7 @@ impl Queue {
         &self,
         job: &QueueEntry,
         started: Instant,
-        outputs: Vec<Output>,
+        mut outputs: Vec<Output>,
         checks: &[Option<FirstCheck>],
         released: Option<i64>,
         nzb: PublishedNzb,
@@ -1129,10 +1129,21 @@ impl Queue {
             let reason = "A download already uses the folder of this category.";
             return self.fail(job, started, reason.into()).await;
         };
-        let Some(dir) = self
-            .free_dir(&category, &category_name, &job.job_name)
-            .await?
-        else {
+        let use_inner_folder = self
+            .rules
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .use_inner_folder;
+        let folder = if use_inner_folder {
+            let verified = self
+                .report_names()
+                .get(&job.id)
+                .is_some_and(|name| *name == job.job_name);
+            lift_inner_folder(&mut outputs, &job.job_name, verified)
+        } else {
+            job.job_name.clone()
+        };
+        let Some(dir) = self.free_dir(&category, &category_name, &folder).await? else {
             let reason = "Duplicate NZB: the download folder for this NZB already exists.";
             return self.fail(job, started, reason.into()).await;
         };
@@ -1688,6 +1699,86 @@ impl Queue {
     }
 }
 
+/// Folders that say what is in them, not which download it is: a download folder never
+/// takes one of these names.
+const GENERIC_FOLDERS: &[&str] = &[
+    "audio_ts",
+    "bdmv",
+    "certificate",
+    "extras",
+    "proof",
+    "sample",
+    "samples",
+    "sub",
+    "subs",
+    "subtitles",
+    "video_ts",
+];
+
+/// Lifts the files out of a folder that only repeats the download folder, and returns the
+/// name of the download folder:
+///
+/// - Files in a top folder named like the job move up; what is beside that folder stays.
+/// - When one other folder holds every file, it becomes the download folder.
+///
+/// Otherwise nothing moves and the download folder is `job_name`. `verified` tells that
+/// `job_name` may show in alerts; without it, a file named after the job stays in a folder
+/// named after it, which is how [`uses_job_name`] knows to hide the name.
+fn lift_inner_folder(outputs: &mut [Output], job_name: &str, verified: bool) -> String {
+    let own = fold(job_name);
+    let in_own = |o: &Output| o.path.len() > 1 && fold(&o.path[0]) == own;
+    if outputs.iter().any(in_own) {
+        let lifted: Vec<&[String]> = outputs
+            .iter()
+            .map(|o| &o.path[usize::from(in_own(o))..])
+            .collect();
+        if !collide(&lifted) {
+            for output in outputs.iter_mut().filter(|o| in_own(o)) {
+                output.path.remove(0);
+            }
+        }
+        return job_name.to_owned();
+    }
+    let Some(inner) = outputs
+        .first()
+        .filter(|o| o.path.len() > 1)
+        .map(|o| o.path[0].clone())
+    else {
+        return job_name.to_owned();
+    };
+    let name = fold(&inner);
+    let holds_all = outputs
+        .iter()
+        .all(|o| o.path.len() > 1 && fold(&o.path[0]) == name);
+    let hides_name = !verified
+        && outputs.iter().any(|o| {
+            o.path
+                .last()
+                .is_some_and(|file| named_after(file, job_name) && !named_after(file, &inner))
+        });
+    if !holds_all || hides_name || GENERIC_FOLDERS.contains(&name.as_str()) {
+        return job_name.to_owned();
+    }
+    for output in outputs {
+        output.path.remove(0);
+    }
+    inner
+}
+
+/// Whether two of `paths` are the same, or one is a file where another needs a folder,
+/// compared case-insensitively as Windows clients do.
+fn collide(paths: &[&[String]]) -> bool {
+    let files: Vec<Vec<String>> = paths
+        .iter()
+        .map(|path| path.iter().map(|part| fold(part)).collect())
+        .collect();
+    let mut seen = HashSet::new();
+    files.iter().any(|path| !seen.insert(path.as_slice()))
+        || files
+            .iter()
+            .any(|path| (1..path.len()).any(|depth| seen.contains(&path[..depth])))
+}
+
 type Blobs = Vec<(BlobId, Vec<u8>)>;
 
 struct ImportedFile {
@@ -1755,30 +1846,31 @@ fn tree(
 /// have their own duplicate suffix. Sidecars can have multiple extensions.
 /// A category can nest, so every folder below its first one may be the job's.
 fn uses_job_name(file: &Item) -> bool {
-    fn without_duplicate(name: &str, max: u32) -> Option<&str> {
-        let (stem, digits) = name.strip_suffix(')')?.rsplit_once(" (")?;
-        if digits.starts_with(['0', '+']) {
-            return None;
-        }
-        (2..=max).contains(&digits.parse().ok()?).then_some(stem)
-    }
-
-    let duplicate = file
-        .name
-        .rsplit_once('.')
-        .and_then(|(stem, _)| without_duplicate(stem, u32::MAX));
-    let matches = |job: &str| {
-        file.name
-            .strip_prefix(job)
-            .is_some_and(|s| s.starts_with('.'))
-            || duplicate == Some(job)
-    };
+    let matches = |job: &str| named_after(&file.name, job);
     let Some((folders, _)) = file.path.rsplit_once('/') else {
         return false;
     };
     folders.split('/').skip(3).any(|folder| {
         matches(folder) || without_duplicate(folder, MAX_DUPLICATES).is_some_and(matches)
     })
+}
+
+/// Whether file name `file` is `job` with extensions and maybe a duplicate suffix.
+fn named_after(file: &str, job: &str) -> bool {
+    file.strip_prefix(job).is_some_and(|s| s.starts_with('.'))
+        || file
+            .rsplit_once('.')
+            .and_then(|(stem, _)| without_duplicate(stem, u32::MAX))
+            == Some(job)
+}
+
+/// `name` without a ` (2)` … ` (max)` suffix; `None` when it has none.
+fn without_duplicate(name: &str, max: u32) -> Option<&str> {
+    let (stem, digits) = name.strip_suffix(')')?.rsplit_once(" (")?;
+    if digits.starts_with(['0', '+']) {
+        return None;
+    }
+    (2..=max).contains(&digits.parse().ok()?).then_some(stem)
 }
 
 fn elapsed_ms(started: Instant) -> u64 {
